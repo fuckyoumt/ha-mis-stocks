@@ -340,10 +340,18 @@ function construirHojas(e) {
                     const p = precio.get(isin);
                     if (!p || p.simular !== 1 || !(p.precio > 0))
                         return;
+                    // títulos a simular (FIFO: primero los lotes más antiguos); 0 o vacío = todos
+                    let total = 0;
+                    for (const a of lista)
+                        total += a.qty;
+                    const objetivo = p.titulos && p.titulos > 0 && p.titulos < total ? p.titulos : total;
                     let q = 0, c = 0;
                     for (const a of lista) {
-                        q += a.qty;
-                        c += a.coste;
+                        if (q >= objetivo - EPS)
+                            break;
+                        const toma = Math.min(a.qty, objetivo - q);
+                        q += toma;
+                        c += a.coste * toma / a.qty;
                     }
                     const t = q * p.precio - 1;
                     simRes += t - c;
@@ -374,7 +382,7 @@ function construirHojas(e) {
 }
 // ===== SERVIDOR DEL COMPLEMENTO "MIS STOCKS" PARA HOME ASSISTANT =====
 // Sin dependencias externas: http + fs de Node. Datos en /data/db.json (entra en los backups de HA).
-const VERSION = "1.0.15";
+const VERSION = "1.0.16";
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -463,7 +471,7 @@ function entradas() {
   const rend = DB.rend.map(r => ({ anio: Number(r.fecha.slice(0, 4)), tipo: r.tipo, bruto: Number(r.bruto), retencion: Number(r.retencion || 0) }));
   const isins = new Set(DB.ops.map(o => o.isin));
   const precios = [];
-  for (const isin of isins) { const v = DB.valores[isin] || {}; precios.push({ isin, precio: precioEfectivo(isin).precio, simular: Number(v.simular || 0) }); }
+  for (const isin of isins) { const v = DB.valores[isin] || {}; precios.push({ isin, precio: precioEfectivo(isin).precio, simular: Number(v.simular || 0), titulos: Number(v.simTitulos || 0) }); }
   return { ops, rend, precios, pendientes: DB.pendientes.map(p => ({ anioOrigen: Number(p.anioOrigen), importe: Number(p.importe) })),
     anioPartida: Number(DB.anioPartida), hoy: hoySerial() };
 }
@@ -490,7 +498,7 @@ function calcularTodo() {
       variacionPct: ant ? (p.precio / ant - 1) * 100 : null, variacionEur: ant ? c.titulos * (p.precio - ant) : null,
       diaPct: antDia ? (p.precio / antDia - 1) * 100 : null, diaEur: antDia ? c.titulos * (p.precio - antDia) : null,
       valorActual: valorAct, latente: valorAct === null ? null : valorAct - 1 - c.coste, simular: Number(v.simular || 0),
-      alertaMin: v.alertaMin || null, alertaMax: v.alertaMax || null });
+      alertaMin: v.alertaMin || null, alertaMax: v.alertaMax || null, simTitulos: Number(v.simTitulos || 0) });
   }).sort((a, b) => a.valor.localeCompare(b.valor));
   // resumen fiscal del año en curso
   const anio = new Date().getFullYear();
@@ -506,9 +514,14 @@ function calcularTodo() {
   const ra = resumenAnio(anio, res.ventas, rendB, pend, e.anioPartida);
   const extra = res.ventas.slice();
   for (const c of cartera) if (c.simular === 1 && c.precio > 0) {
-    const t = c.titulos * c.precio - 1;
-    extra.push({ op: { fila: 0, fecha: e.hoy, isin: c.isin, valor: c.valor, tipo: "V", cantidad: c.titulos, precio: c.precio, comision: 1, otros: 0, origen: "Sim", retSb: 0 },
-      anio, qty: c.titulos, transmision: t, adquisicion: c.coste, resultado: t - c.coste, consumos: [], faltan: 0, aplazada: 0, anioLibera: 0, aviso: "" });
+    // FIFO: los lotes ya vienen ordenados del más antiguo al más reciente
+    const obj = c.simTitulos > 0 && c.simTitulos < c.titulos ? c.simTitulos : c.titulos;
+    let q = 0, coste = 0;
+    for (const l of c.lotes) { if (q >= obj - 1e-7) break; const toma = Math.min(l.titulos, obj - q); q += toma; coste += l.coste * toma / l.titulos; }
+    const t = q * c.precio - 1;
+    c.simResultado = t - coste; c.simTitulosEfectivos = q;
+    extra.push({ op: { fila: 0, fecha: e.hoy, isin: c.isin, valor: c.valor, tipo: "V", cantidad: q, precio: c.precio, comision: 1, otros: 0, origen: "Sim", retSb: 0 },
+      anio, qty: q, transmision: t, adquisicion: coste, resultado: t - coste, consumos: [], faltan: 0, aplazada: 0, anioLibera: 0, aviso: "" });
   }
   const rs = resumenAnio(anio, extra, rendB, pend, e.anioPartida);
   let latTot = 0, valTot = 0, costeTot = 0, latNeg = 0, varEur = 0, valAnt = 0, diaEur = 0, valAntDia = 0;
@@ -873,6 +886,7 @@ const servidor = http.createServer(async (req, res) => {
       if (!isin) throw new Error("Falta el ISIN");
       const v = DB.valores[isin] || (DB.valores[isin] = { simbolo: "", precioManual: 0, simular: 0 });
       v.simular = Number(b.simular) ? 1 : 0;
+      if (b.titulos !== undefined) v.simTitulos = Number(b.titulos) > 0 ? Number(b.titulos) : 0;
       guardarDB(); publicarSensores(calcularTodo());
       return enviar(res, 200, { ok: true });
     }
