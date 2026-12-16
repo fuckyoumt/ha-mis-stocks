@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mis Stocks</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--txt:#1c1f24;--sub:#6b7280;--line:#e5e7eb;--acc:#03a9f4;--pos:#15803d;--neg:#c62828;--chip:#eef2f7}
+@media (prefers-color-scheme:dark){:root{--bg:#111315;--card:#1c1f23;--txt:#e8eaed;--sub:#9aa0a6;--line:#2d3136;--acc:#29b6f6;--pos:#4caf50;--neg:#ef5350;--chip:#262a2f}}
+*{box-sizing:border-box}
+body{margin:0;font-family:Roboto,system-ui,-apple-system,Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--txt);font-size:15px}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line)}
+header h1{font-size:17px;margin:0;padding:12px 14px 4px;font-weight:500}
+nav{display:flex;overflow-x:auto;gap:4px;padding:4px 8px 8px}
+nav button{flex:0 0 auto;border:0;background:none;color:var(--sub);padding:8px 12px;border-radius:18px;font-size:14px}
+nav button.on{background:var(--acc);color:#fff}
+main{padding:12px;max-width:900px;margin:0 auto}
+.card{background:var(--card);border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.card h2{font-size:15px;margin:0 0 10px;font-weight:500}
+.kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}@media (min-width:700px){.kpis{grid-template-columns:repeat(4,1fr)}}
+.kpi{background:var(--card);border-radius:12px;padding:9px 10px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.kpi .l{font-size:11px;color:var(--sub)} .kpi .v{font-size:15px;font-weight:500;margin-top:3px} .kpi .sub{font-size:11px}
+.kpi.main{grid-column:1/-1;padding:16px 16px 14px}
+.kpi.main .l{font-size:13px} .kpi.main .v{font-size:30px;margin-top:4px} .kpi.main .sub{font-size:13px;margin-top:4px}
+.kpi.main .tend{font-size:16px;font-weight:500;margin-top:6px}
+.kpi.main .tend.sem{font-size:14px;margin-top:2px}
+.pos{color:var(--pos)} .neg{color:var(--neg)} .sub{color:var(--sub);font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:6px 6px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+td.n,th.n{text-align:right}
+.scroll{overflow-x:auto}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.chip{display:inline-block;background:var(--chip);border-radius:10px;padding:1px 8px;font-size:12px;color:var(--sub)}
+.chip.c{background:#e3f2fd;color:#1565c0}.chip.v{background:#fce4ec;color:#ad1457}
+@media (prefers-color-scheme:dark){.chip.c{background:#0d2a40;color:#90caf9}.chip.v{background:#3d1424;color:#f48fb1}}
+form .g{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label{display:block;font-size:12px;color:var(--sub);margin-bottom:3px}
+input,select,textarea{width:100%;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--txt);font-size:15px}
+.full{grid-column:1/-1}
+button.b{border:0;border-radius:8px;padding:10px 14px;background:var(--acc);color:#fff;font-size:14px;cursor:pointer}
+button.b2{border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:none;color:var(--txt);font-size:13px;cursor:pointer}
+button.del{color:var(--neg)}
+details{border-bottom:1px solid var(--line)} details:last-child{border-bottom:0}
+summary{cursor:pointer;padding:10px 0;display:flex;justify-content:space-between;list-style:none}
+summary::-webkit-details-marker{display:none}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#323232;color:#fff;padding:10px 16px;border-radius:8px;font-size:14px;display:none;z-index:9;max-width:90%}
+.hide{display:none}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.warn{background:#fff8e1;color:#795548;border-radius:8px;padding:8px 10px;font-size:13px;margin-bottom:10px}
+@media (prefers-color-scheme:dark){.warn{background:#3a3220;color:#ffe082}}
+tr.t td{font-weight:600;background:var(--chip)}
+.der{text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:1px;font-size:13px;flex-shrink:0}
+summary>span:first-child{flex:1;min-width:0}
+.der .lin{display:flex;gap:6px;justify-content:flex-end;align-items:baseline;white-space:nowrap}
+.der .et{color:var(--sub);font-size:11px}
+.fv{border-bottom:1px solid var(--line);padding:10px 0}.fv:last-child{border-bottom:0}
+.fvh{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px}
+.fvg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.fvg input{padding:7px}
+label.chk{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--txt);margin:0;white-space:nowrap}
+label.chk input{width:20px;height:20px}
+button.sim{margin-top:6px;padding:4px 10px;font-size:12px}
+button.sim.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+</style>
+</head>
+<body>
+<header>
+  <h1>📈 Mis Stocks</h1>
+  <nav id="nav">
+    <button data-t="resumen" class="on">Resumen</button>
+    <button data-t="nueva">+ Operación</button>
+    <button data-t="ops">Operaciones</button>
+    <button data-t="rend">Rendimientos</button>
+    <button data-t="informes">Informes</button>
+    <button data-t="ajustes">Ajustes</button>
+  </nav>
+</header>
+<main>
+  <!-- RESUMEN -->
+  <section id="t-resumen">
+    <div class="kpis" id="kpis"></div>
+    <div class="card" style="margin-top:12px">
+      <div class="bar"><h2 style="margin:0;flex:1">Cartera</h2><button class="b2" id="btnPrecios">↻ Precios</button></div>
+      <div id="cartera"></div>
+    </div>
+    <div class="card"><h2>Renta <span id="anioR"></span> (estimación)</h2><div id="fiscal"></div></div>
+  </section>
+
+  <!-- NUEVA OPERACIÓN -->
+  <section id="t-nueva" class="hide">
+    <div class="card">
+      <h2 id="tituloOp">Nueva compra o venta</h2>
+      <form id="fOp">
+        <input type="hidden" name="id">
+        <div class="g">
+          <div><label>Tipo</label><select name="tipo"><option value="C">Compra</option><option value="V">Venta</option></select></div>
+          <div><label>Fecha</label><input type="date" name="fecha" required></div>
+          <div class="full"><label>Valor</label><select id="selValor"></select></div>
+          <div class="full hide" id="nuevoValor"><div class="g">
+            <div><label>ISIN</label><input name="isin" placeholder="Ej. US67066G1040" autocomplete="off"></div>
+            <div><label>Nombre</label><input name="valor" placeholder="Ej. Nvidia"></div></div></div>
+          <div><label>Cantidad</label><input name="cantidad" inputmode="decimal" required></div>
+          <div><label>Precio €</label><input name="precio" inputmode="decimal" required></div>
+          <div><label>Comisión €</label><input name="comision" inputmode="decimal" value="1"></div>
+          <div><label>Otros gastos € (tasas)</label><input name="otros" inputmode="decimal" value="0"></div>
+          <div><label>Origen</label><select name="origen"><option>Manual</option><option>Plan</option><option>Saveback</option><option>Regalo</option></select></div>
+          <div><label>Retención saveback €</label><input name="retSb" inputmode="decimal" value="0"></div>
+          <div class="full"><label>Nota</label><input name="nota"></div>
+          <div class="full sub" id="prevOp"></div>
+          <div class="full bar"><button class="b" type="submit">Guardar</button><button class="b2" type="button" id="cancelOp">Limpiar</button></div>
+        </div>
+      </form>
+      
+    </div>
+  </section>
+
+  <!-- OPERACIONES -->
+  <section id="t-ops" class="hide">
+    <div class="card">
+      <div class="bar"><input id="filtroOps" placeholder="Buscar valor o ISIN" style="flex:1"><select id="anioOps" style="width:auto"></select></div>
+      <div id="listaOps"></div>
+    </div>
+  </section>
+
+  <!-- RENDIMIENTOS -->
+  <section id="t-rend" class="hide">
+    <div class="card">
+      <h2 id="tituloRend">Nuevo interés o dividendo</h2>
+      <form id="fRend"><input type="hidden" name="id">
+        <div class="g">
+          <div><label>Tipo</label><select name="tipo"><option>Dividendos</option><option>Intereses</option></select></div>
+          <div><label>Fecha</label><input type="date" name="fecha" required></div>
+          <div class="full"><label>Valor / origen</label><select id="selRend"></select></div>
+          <div class="full hide" id="otroRend"><label>Escribe el origen</label><input name="valor" placeholder="Ej. Letras del Tesoro"></div>
+          <div><label>Bruto €</label><input name="bruto" inputmode="decimal" required></div>
+          <div><label>Retención €</label><input name="retencion" inputmode="decimal" value="0"></div>
+          <div class="full"><label>Nota</label><input name="nota"></div>
+          <div class="full bar"><button class="b" type="submit">Guardar</button><button class="b2" type="button" id="cancelRend">Limpiar</button></div>
+        </div>
+      </form>
+    </div>
+    <div class="card"><div class="bar"><h2 style="margin:0;flex:1">Apuntes</h2><select id="anioRend" style="width:auto"></select></div><div id="listaRend"></div></div>
+  </section>
+
+  <!-- INFORMES -->
+  <section id="t-informes" class="hide">
+    <div class="card">
+      <div class="bar"><select id="selHoja" style="flex:1"></select><button class="b2" id="btnCsv">⬇ CSV</button></div>
+      <div class="scroll" id="hoja"></div>
+    </div>
+  </section>
+
+  <!-- AJUSTES -->
+  <section id="t-ajustes" class="hide">
+    <div class="card"><h2>Valores en cartera: precio y simulación</h2>
+      <p class="sub">El precio se busca solo en Yahoo por el ISIN. Si pones precio manual, manda sobre el automático. "Simular" se guarda al momento.</p>
+      <div id="tablaValores"></div>
+    </div>
+    <div class="card"><h2>Compensación de pérdidas</h2>
+      <div class="g" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div><label>Año de partida</label><input id="anioPartida" inputmode="numeric"></div><div></div>
+      </div>
+      <p class="sub">Pérdidas pendientes a 1 de enero del año de partida (según tu última declaración).</p>
+      <div id="tablaPend"></div>
+      <div class="bar" style="margin-top:8px"><button class="b2" id="addPend">+ Año</button></div>
+    </div>
+    <div class="bar"><button class="b" id="guardarAjustes">Guardar ajustes</button></div>
+    <div class="card"><h2>Copia de seguridad</h2>
+      <p class="sub">Los datos también entran en las copias de seguridad de Home Assistant.</p>
+      <div class="bar"><a class="b2" href="api/copia" style="text-decoration:none">⬇ Descargar copia</a>
+      <label class="b2" style="margin:0;color:var(--txt);font-size:13px">⬆ Restaurar copia<input type="file" id="fichRest" accept=".json" class="hide"></label></div>
+      <p class="sub" id="infoHA"></p>
+    </div>
+    <p class="sub" id="version" style="text-align:center;margin:4px 0 16px"></p>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+<div id="modal" class="hide" style="position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20;align-items:center;justify-content:center;padding:20px">
+  <div class="card" style="max-width:360px;width:100%"><p id="modalTxt" style="margin:0 0 14px"></p>
+  <div class="bar" style="justify-content:flex-end;margin:0"><button class="b2" id="modalNo">Cancelar</button><button class="b" id="modalSi">Aceptar</button></div></div>
+</div>
+<script>
+const $ = s => document.querySelector(s);
+let S = null, tab = "resumen";
+const f2 = x => x === null || x === undefined || x === "" ? "—" : Number(x).toLocaleString("es-ES", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const fq = x => Number(x).toLocaleString("es-ES", {maximumFractionDigits: 6});
+const eu = x => x === null || x === undefined ? "—" : f2(x) + " €";
+const cls = x => x > 0 ? "pos" : x < 0 ? "neg" : "";
+const tend = (pct, eurx) => pct === null || pct === undefined ? "" :
+  '<span class="' + cls(pct) + '">' + (pct > 0.005 ? "▲" : pct < -0.005 ? "▼" : "▬") + " " + (pct > 0 ? "+" : "") + f2(pct) + " %" + (eurx !== undefined ? " (" + (eurx > 0 ? "+" : "") + f2(eurx) + " €)" : "") + "</span>";
+const fd = iso => iso ? iso.slice(8, 10) + "/" + iso.slice(5, 7) + "/" + iso.slice(0, 4) : "";
+const esc = s => String(s === undefined || s === null ? "" : s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+function preguntar(txt) {
+  return new Promise(ok => {
+    const m = $("#modal"); $("#modalTxt").textContent = txt; m.classList.remove("hide"); m.style.display = "flex";
+    const fin = v => { m.classList.add("hide"); m.style.display = "none"; $("#modalSi").onclick = $("#modalNo").onclick = null; ok(v); };
+    $("#modalSi").onclick = () => fin(true); $("#modalNo").onclick = () => fin(false);
+  });
+}
+function toast(m) { const t = $("#toast"); t.textContent = m; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 3500); }
+async function api(ruta, op) {
+  const r = await fetch("api/" + ruta, Object.assign({headers: {"Content-Type": "application/json"}}, op || {}));
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ("Error " + r.status));
+  return j;
+}
+const post = (ruta, cuerpo) => api(ruta, {method: "POST", body: JSON.stringify(cuerpo)});
+
+function mostrar(t) {
+  tab = t;
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+  document.querySelectorAll("main > section").forEach(s => s.classList.toggle("hide", s.id !== "t-" + t));
+  if (t === "informes") cargarHoja();
+  window.scrollTo(0, 0);
+}
+$("#nav").onclick = e => { if (e.target.dataset.t) mostrar(e.target.dataset.t); };
+
+async function cargar() {
+  S = await api("estado");
+  pintarResumen(); pintarOps(); pintarRend(); pintarAjustes(); pintarInformesSel(); rellenarListaIsin(); rellenarSelRend();
+}
+
+function pintarResumen() {
+  const r = S.resumen;
+  $("#anioR").textContent = r.anio;
+  const k = [
+    ["Valor cartera", eu(r.valorCartera), (r.hoyPct !== null && r.hoyPct !== undefined ? '<div class="tend">Hoy ' + tend(r.hoyPct, r.hoyEur) + "</div>" : "") + (r.variacionDiaPct !== null ? '<div class="tend sem">Semana ' + tend(r.variacionDiaPct, r.variacionDiaEur) + "</div>" : "") + (r.sinPrecio.length ? "Sin precio: " + r.sinPrecio.join(", ") : "Coste " + eu(r.costeCartera))],
+    ["Plusvalía latente", '<span class="' + cls(r.latente) + '">' + eu(r.latente) + "</span>", "Minusvalías: " + eu(r.latenteNegativo)],
+    ["Ganancia ventas " + r.anio, '<span class="' + cls(r.gananciaAnio) + '">' + eu(r.gananciaAnio) + "</span>", ""],
+    ["Cuota IRPF ahorro", eu(r.cuota), "Base " + eu(r.base)],
+    ["Ahorro si vendo lo marcado", '<span class="pos">' + eu(r.ahorroSimulacion) + "</span>", "Marca en Ajustes"],
+  ];
+  $("#kpis").innerHTML = k.map((x, i) => '<div class="kpi' + (i === 0 ? " main" : "") + '"><div class="l">' + x[0] + '</div><div class="v">' + x[1] + '</div><div class="sub">' + x[2] + "</div></div>").join("");
+  $("#cartera").innerHTML = S.cartera.length ? S.cartera.map(c =>
+    '<details><summary><span><b>' + esc(c.valor) + '</b> ' + (c.simular ? '<span class="chip">simular</span>' : "") + '<br><span class="sub">' + fq(c.titulos) + " títulos · coste " + eu(c.coste) + "</span></span>" +
+    '<span class="der">' + (c.precio ? '<b>' + f2(c.precio) + " €</b>" : '<span class="sub">sin precio</span>') +
+      (c.diaPct !== null && c.diaPct !== undefined ? '<span class="lin"><span class="et">Hoy</span>' + tend(c.diaPct) + "</span>" : "") +
+      (c.diaPct !== null && c.diaPct !== undefined ? '<span class="lin"><span class="et">Hoy €</span><b class="' + cls(c.diaEur) + '">' + (c.diaEur > 0 ? "+" : "") + f2(c.diaEur) + " €</b></span>" : "") +
+      (c.variacionPct !== null ? '<span class="lin"><span class="et">7d</span>' + tend(c.variacionPct) + "</span>" : "") +
+      (c.latente === null ? "" : '<span class="lin"><span class="et">Desde compra</span><span class="' + cls(c.latente) + '">' + (c.latente > 0 ? "+" : "") + f2(c.latente) + " €</span></span>") +
+      "</span></summary>" +
+    '<div class="sub" style="padding-bottom:8px">' + (c.precio ? "Precio " + (c.fuente === "manual" ? "manual" : "automático (" + esc(c.simbolo) + ", " + new Date(c.ts).toLocaleString("es-ES") + ")") : "Pon un símbolo o un precio manual en Ajustes") + "</div>" +
+    '<table><tr><th>Compra</th><th class="n">Títulos</th><th class="n">Precio</th><th class="n">Coste</th></tr>' +
+    c.lotes.map(l => "<tr><td>" + fd(l.fecha) + '</td><td class="n">' + fq(l.titulos) + '</td><td class="n">' + f2(l.precioCompra) + '</td><td class="n">' + f2(l.coste) + "</td></tr>").join("") + "</table><br></details>").join("")
+    : '<p class="sub">No tienes posiciones abiertas.</p>';
+  const p = r.pendientesFinal.length ? r.pendientesFinal.map(x => x.anioOrigen + ": " + eu(x.importe)).join(", ") : "ninguna";
+  $("#fiscal").innerHTML = '<div class="row"><span>Ganancias por ventas</span><b class="' + cls(r.gananciaAnio) + '">' + eu(r.gananciaAnio) + "</b></div>" +
+    '<div class="row"><span>Rendimientos (intereses, dividendos, saveback)</span><b>' + eu(r.rendimientos) + "</b></div>" +
+    '<div class="row"><span>Compensado con pérdidas de años anteriores</span><b>' + eu(-r.compensado) + "</b></div>" +
+    '<div class="row"><span>Base del ahorro</span><b>' + eu(r.base) + "</b></div>" +
+    '<div class="row"><span>Cuota estimada</span><b>' + eu(r.cuota) + "</b></div>" +
+    '<div class="row"><span>Cuota si vendo lo marcado</span><b>' + eu(r.cuotaSimulada) + "</b></div>" +
+    '<div class="row"><span>Pérdidas pendientes al cerrar el año</span><span>' + p + "</span></div>" +
+    '<div class="row"><span>Pérdidas que pasarían a años siguientes si vendo lo marcado</span><span>' + (r.pendientesSimulacion && r.pendientesSimulacion.length ? r.pendientesSimulacion.map(x => eu(x.importe) + " (hasta " + (x.anioOrigen + 4) + ")").join(", ") : "ninguna") + "</span></div>" +
+    '<p class="sub">Estimación de ayuda: no incluye deducción por doble imposición ni el resto de la declaración.</p>';
+}
+async function simularAjustes(isin, marcado) {
+  try {
+    await post("simular", {isin, simular: marcado ? 1 : 0});
+    S = await api("estado"); pintarResumen();   // no repinta Ajustes para no perder otros cambios sin guardar
+    toast((marcado ? "Incluido en" : "Quitado de") + " la simulación · ahorro " + eu(S.resumen.ahorroSimulacion));
+  } catch (e) { toast(e.message); }
+}
+async function simular(isin, v) {
+  try { await post("simular", {isin, simular: v}); await cargar(); toast(v ? "Incluido en la simulación" : "Quitado de la simulación"); } catch (e) { toast(e.message); }
+}
+$("#btnPrecios").onclick = async () => {
+  toast("Actualizando precios…");
+  try { const r = await post("precios", {}); await cargar(); toast(r.errores && r.errores.length ? "Sin precio: " + r.errores.join("; ") : "Precios actualizados"); }
+  catch (e) { toast(e.message); }
+};
+
+// ---- operaciones
+function rellenarListaIsin() {
+  const m = {}; for (const o of S.ops) m[o.isin] = o.valor;
+  const abiertos = new Set(S.cartera.map(c => c.isin));
+  const orden = Object.keys(m).sort((a, b) => m[a].localeCompare(m[b]));
+  const sel = $("#selValor"), act = sel.value;
+  sel.innerHTML = '<option value="">— Elige un valor —</option>' +
+    '<optgroup label="En cartera">' + orden.filter(i => abiertos.has(i)).map(i => '<option value="' + i + '">' + esc(m[i]) + "</option>").join("") + "</optgroup>" +
+    '<optgroup label="Otros valores">' + orden.filter(i => !abiertos.has(i)).map(i => '<option value="' + i + '">' + esc(m[i]) + "</option>").join("") + "</optgroup>" +
+    '<option value="__nuevo">+ Valor nuevo…</option>';
+  sel.value = act;
+}
+function elegirValor() {
+  const v = $("#selValor").value, nuevo = v === "__nuevo";
+  $("#nuevoValor").classList.toggle("hide", !nuevo);
+  if (nuevo) { fOp.isin.value = ""; fOp.valor.value = ""; fOp.isin.focus(); }
+  else { fOp.isin.value = v; const o = S.ops.find(x => x.isin === v); fOp.valor.value = o ? o.valor : ""; }
+  prevOp();
+}
+const fOp = $("#fOp");
+function limpiarOp() { fOp.reset(); fOp.id.value = ""; $("#selValor").value = ""; $("#nuevoValor").classList.add("hide"); fOp.fecha.value = new Date().toISOString().slice(0, 10); $("#tituloOp").textContent = "Nueva compra o venta"; $("#prevOp").textContent = ""; }
+$("#selValor").addEventListener("change", elegirValor);
+fOp.isin.addEventListener("input", prevOp);
+fOp.origen.addEventListener("change", () => { if (fOp.origen.value === "Plan" || fOp.origen.value === "Saveback" || fOp.origen.value === "Regalo") fOp.comision.value = "0"; });
+["cantidad", "precio", "comision", "otros", "tipo"].forEach(n => fOp[n].addEventListener("input", prevOp));
+function prevOp() {
+  const q = Number(String(fOp.cantidad.value).replace(",", ".")), p = Number(String(fOp.precio.value).replace(",", ".")), c = Number(String(fOp.comision.value).replace(",", ".")) || 0, o = Number(String(fOp.otros.value).replace(",", ".")) || 0;
+  if (!(q > 0 && p >= 0)) { $("#prevOp").textContent = ""; return; }
+  const isin = fOp.isin.value.trim().toUpperCase(); const car = S.cartera.find(x => x.isin === isin);
+  let t = fOp.tipo.value === "C" ? "Valor de adquisición: " + eu(q * p + c + o) : "Valor de transmisión: " + eu(q * p - c - o);
+  if (car) t += " · En cartera: " + fq(car.titulos) + " títulos";
+  if (fOp.tipo.value === "V" && car && q > car.titulos + 1e-6) t += " ⚠️ vendes más de lo que tienes";
+  $("#prevOp").textContent = t;
+}
+$("#cancelOp").onclick = limpiarOp;
+fOp.onsubmit = async e => {
+  e.preventDefault();
+  const d = Object.fromEntries(new FormData(fOp)); d.isin = (d.isin || "").trim().toUpperCase();
+  if (!d.isin) { toast("Elige un valor o pon el ISIN del valor nuevo"); return; }
+  try { await post("ops", d); toast("Operación guardada"); limpiarOp(); await cargar(); }
+  catch (err) { toast(err.message); }
+};
+function editarOp(id) {
+  const o = S.ops.find(x => x.id === id); if (!o) return;
+  for (const k of ["id", "tipo", "fecha", "isin", "valor", "cantidad", "precio", "comision", "otros", "origen", "retSb", "nota"]) fOp[k].value = o[k] === undefined ? "" : o[k];
+  const sel = $("#selValor"); sel.value = o.isin; $("#nuevoValor").classList.add("hide");
+  $("#tituloOp").textContent = "Editar operación nº " + id; prevOp(); mostrar("nueva");
+}
+async function borrarOp(id) {
+  if (!(await preguntar("¿Borrar la operación nº " + id + "?"))) return;
+  try { await api("ops/" + id, {method: "DELETE"}); toast("Borrada"); await cargar(); } catch (e) { toast(e.message); }
+}
+function pintarOps() {
+  const anios = [...new Set(S.ops.map(o => o.fecha.slice(0, 4)))].sort().reverse();
+  const sel = $("#anioOps"), actual = sel.value || "todos";
+  sel.innerHTML = '<option value="todos">Todos</option>' + anios.map(a => "<option>" + a + "</option>").join("");
+  sel.value = anios.includes(actual) || actual === "todos" ? actual : "todos";
+  const filtro = $("#filtroOps").value.trim().toLowerCase(), anio = sel.value;
+  const res = {}; for (const v of S.ventas) res[v.id] = v;
+  const grupos = {};
+  for (const o of S.ops) {
+    if (anio !== "todos" && o.fecha.slice(0, 4) !== anio) continue;
+    if (filtro && !(o.valor.toLowerCase().includes(filtro) || o.isin.toLowerCase().includes(filtro))) continue;
+    (grupos[o.isin] = grupos[o.isin] || []).push(o);
+  }
+  const claves = Object.keys(grupos).sort((a, b) => grupos[a][0].valor.localeCompare(grupos[b][0].valor));
+  $("#listaOps").innerHTML = claves.map(k => {
+    const l = grupos[k].sort((a, b) => a.fecha.localeCompare(b.fecha) || a.id - b.id);
+    let tot = 0; for (const o of l) if (res[o.id]) tot += res[o.id].resultado;
+    return '<details' + (filtro ? " open" : "") + '><summary><span><b>' + esc(l[0].valor) + '</b><br><span class="sub">' + k + " · " + l.length + ' apuntes</span></span><span class="' + cls(tot) + '">' + (tot ? eu(tot) : "") + "</span></summary>" +
+      l.map(o => { const v = res[o.id];
+        return '<div class="row"><span><span class="chip ' + (o.tipo === "C" ? "c" : "v") + '">' + o.tipo + "</span> " + fd(o.fecha) + ' <span class="sub">nº ' + o.id + (o.origen !== "Manual" ? " · " + o.origen : "") + "</span><br>" +
+          fq(o.cantidad) + " × " + f2(o.precio) + " €" + (o.comision ? ' <span class="sub">+' + f2(o.comision) + "</span>" : "") + (o.nota ? '<br><span class="sub">' + esc(o.nota) + "</span>" : "") + "</span>" +
+          '<span style="text-align:right">' + (v ? '<b class="' + cls(v.resultado) + '">' + eu(v.resultado) + "</b>" + (v.aplazada < 0 ? '<br><span class="sub">aplazada 2 meses</span>' : "") + "<br>" : "") +
+          '<button class="b2" onclick="editarOp(' + o.id + ')">✎</button> <button class="b2 del" onclick="borrarOp(' + o.id + ')">🗑</button></span></div>'; }).join("") + "</details>";
+  }).join("") || '<p class="sub">Sin apuntes.</p>';
+}
+$("#filtroOps").oninput = pintarOps; $("#anioOps").onchange = pintarOps;
+
+// ---- rendimientos
+const fRend = $("#fRend");
+function rellenarSelRend() {
+  const m = {}; for (const o of S.ops) m[o.valor] = 1;
+  const abiertos = new Set(S.cartera.map(c => c.valor));
+  for (const r of S.rend) if (r.tipo === "Dividendos" && r.valor) m[r.valor] = 1;
+  const orden = Object.keys(m).sort((a, b) => a.localeCompare(b));
+  const sel = $("#selRend"), act = sel.value;
+  sel.innerHTML = '<option value="">— Elige —</option><option value="Cuenta remunerada">Cuenta remunerada (intereses)</option>' +
+    '<optgroup label="En cartera">' + orden.filter(v => abiertos.has(v)).map(v => '<option value="' + esc(v) + '">' + esc(v) + "</option>").join("") + "</optgroup>" +
+    '<optgroup label="Otros valores">' + orden.filter(v => !abiertos.has(v)).map(v => '<option value="' + esc(v) + '">' + esc(v) + "</option>").join("") + "</optgroup>" +
+    '<option value="__otro">Otro…</option>';
+  sel.value = act;
+}
+function elegirRend() {
+  const v = $("#selRend").value, otro = v === "__otro";
+  $("#otroRend").classList.toggle("hide", !otro);
+  fRend.valor.value = otro ? "" : v;
+  if (v === "Cuenta remunerada") fRend.tipo.value = "Intereses";
+  else if (v && !otro) fRend.tipo.value = "Dividendos";
+  if (otro) fRend.valor.focus();
+}
+function fijarSelRend(valor) {
+  const sel = $("#selRend");
+  if ([...sel.options].some(o => o.value === valor)) { sel.value = valor; $("#otroRend").classList.add("hide"); }
+  else { sel.value = valor ? "__otro" : ""; $("#otroRend").classList.toggle("hide", !valor); }
+  fRend.valor.value = valor || "";
+}
+function limpiarRend() { fRend.reset(); fRend.id.value = ""; if ($("#selRend").options.length) fijarSelRend(""); fRend.fecha.value = new Date().toISOString().slice(0, 10); $("#tituloRend").textContent = "Nuevo interés o dividendo"; }
+$("#cancelRend").onclick = limpiarRend;
+$("#selRend").addEventListener("change", elegirRend);
+fRend.onsubmit = async e => {
+  e.preventDefault();
+  if (!fRend.valor.value.trim()) { toast("Elige el valor o el origen"); return; }
+  try { await post("rend", Object.fromEntries(new FormData(fRend))); toast("Guardado"); limpiarRend(); await cargar(); } catch (err) { toast(err.message); }
+};
+function editarRend(id) { const r = S.rend.find(x => x.id === id); for (const k of ["id", "tipo", "fecha", "bruto", "retencion", "nota"]) fRend[k].value = r[k] === undefined ? "" : r[k]; fijarSelRend(r.valor || ""); $("#tituloRend").textContent = "Editar apunte"; window.scrollTo(0, 0); }
+async function borrarRend(id) { if (!(await preguntar("¿Borrar este apunte?"))) return; try { await api("rend/" + id, {method: "DELETE"}); await cargar(); } catch (e) { toast(e.message); } }
+function pintarRend() {
+  const anios = [...new Set(S.rend.map(r => r.fecha.slice(0, 4)))].sort().reverse();
+  const sel = $("#anioRend"), act = sel.value || anios[0];
+  sel.innerHTML = anios.map(a => "<option>" + a + "</option>").join(""); if (act) sel.value = act;
+  const l = S.rend.filter(r => r.fecha.slice(0, 4) === sel.value).sort((a, b) => b.fecha.localeCompare(a.fecha));
+  let tb = 0, tr = 0; for (const r of l) { tb += r.bruto; tr += r.retencion; }
+  $("#listaRend").innerHTML = '<p class="sub">Total ' + sel.value + ": bruto " + eu(tb) + " · retención " + eu(tr) + ". El saveback se calcula solo desde las operaciones.</p>" +
+    l.map(r => '<div class="row"><span>' + fd(r.fecha) + ' <span class="chip">' + esc(r.tipo) + "</span><br>" + esc(r.valor) + "</span>" +
+      '<span style="text-align:right"><b>' + eu(r.bruto) + '</b><br><span class="sub">ret. ' + f2(r.retencion) + '</span><br><button class="b2" onclick="editarRend(' + r.id + ')">✎</button> <button class="b2 del" onclick="borrarRend(' + r.id + ')">🗑</button></span></div>').join("");
+}
+$("#anioRend").onchange = pintarRend;
+
+// ---- informes
+function pintarInformesSel() {
+  const sel = $("#selHoja"), act = sel.value;
+  sel.innerHTML = S.hojas.map(h => "<option>" + esc(h) + "</option>").join("");
+  const def = S.hojas.find(h => h === "Renta " + new Date().getFullYear()) || S.hojas[0];
+  sel.value = S.hojas.includes(act) ? act : def;
+}
+async function cargarHoja() {
+  const nombre = $("#selHoja").value; if (!nombre) return;
+  const h = await api("hoja?nombre=" + encodeURIComponent(nombre));
+  const tit = new Set(h.titulos);
+  const fmt = (v, f) => {
+    if (typeof v !== "number") return esc(v);
+    if (f === "dd/mm/yyyy") { const d = new Date((v - 25569) * 86400000); return d.toISOString().slice(8, 10) + "/" + d.toISOString().slice(5, 7) + "/" + d.toISOString().slice(0, 4); }
+    if (f === "#,##0.00") return '<span class="' + cls(0) + '">' + f2(v) + "</span>";
+    if (f === "#,##0.######") return fq(v);
+    return esc(v);
+  };
+  const nc = Math.max(...h.filas.map(f => f.length));
+  $("#hoja").innerHTML = "<table>" + h.filas.map((f, i) => '<tr class="' + (tit.has(i) ? "t" : "") + '">' + (f.length <= 1 ? '<td colspan="' + nc + '" style="white-space:normal">' + esc(f[0] === undefined ? "" : f[0]) + "</td>" : f.map((v, j) => {
+    const n = typeof v === "number"; return "<td" + (n ? ' class="n"' : "") + ">" + fmt(v, h.formatos[j]) + "</td>"; }).join("")) + "</tr>").join("") + "</table>";
+}
+$("#selHoja").onchange = cargarHoja;
+$("#btnCsv").onclick = () => { location.href = "api/hoja?csv=1&nombre=" + encodeURIComponent($("#selHoja").value); };
+
+// ---- ajustes
+function pintarAjustes() {
+  $("#anioPartida").value = S.anioPartida;
+  const isins = S.cartera.map(c => c.isin);
+  $("#tablaValores").innerHTML = isins.map(i => { const v = S.valores[i] || {}, c = S.cartera.find(x => x.isin === i);
+    return '<div class="fv" data-isin="' + i + '">' +
+      '<div class="fvh"><span><b>' + esc(c.valor) + '</b><br><span class="sub">' + (c.precio ? f2(c.precio) + " € · " : "") +
+        (v.simbolo ? esc(v.simbolo) + (v.simboloAuto ? " (auto)" : "") : "sin símbolo") + '</span></span>' +
+      '<label class="chk"><input type="checkbox" name="simular"' + (v.simular ? " checked" : "") + ' onchange="simularAjustes(\'' + i + '\', this.checked)"> Simular</label></div>' +
+      '<div class="fvg"><div><label>Precio manual €</label><input name="precioManual" inputmode="decimal" value="' + (v.precioManual || "") + '"></div>' +
+      '<div><label>Alerta ≤ €</label><input name="alertaMin" inputmode="decimal" value="' + (v.alertaMin || "") + '"></div>' +
+      '<div><label>Alerta ≥ €</label><input name="alertaMax" inputmode="decimal" value="' + (v.alertaMax || "") + '"></div></div></div>'; }).join("");
+  pintarPend(S.pendientes);
+  $("#version").textContent = "Mis Stocks v" + (S.version || "?");
+  $("#infoHA").textContent = S.opciones.ha ? "Conectado a Home Assistant: sensores sensor.mis_stocks_* y avisos " + (S.opciones.notify ? "a notify." + S.opciones.notify : "como notificación persistente") + ". Precios cada " + S.opciones.minutos + " min." +
+    (S.opciones.subida ? " Aviso si un valor sube ≥ " + S.opciones.subida + " %" : "") + (S.opciones.bajada ? (S.opciones.subida ? " o baja ≥ " : " Aviso si un valor baja ≥ ") + S.opciones.bajada + " %" : "") +
+    (S.opciones.subida || S.opciones.bajada ? " en " + S.opciones.ventana + " min (se cambia en la Configuración del complemento)." : "") : "Modo de prueba (sin Home Assistant).";
+}
+function pintarPend(l) {
+  $("#tablaPend").innerHTML = '<table><tr><th>Año origen</th><th>Pendiente €</th><th></th></tr>' + l.map((p, i) =>
+    '<tr><td><input class="pa" value="' + p.anioOrigen + '" inputmode="numeric"></td><td><input class="pi" value="' + p.importe + '" inputmode="decimal"></td><td><button class="b2 del" onclick="quitarPend(' + i + ')">✕</button></td></tr>').join("") + "</table>";
+}
+function leerPend() { return [...document.querySelectorAll("#tablaPend tr")].slice(1).map(tr => ({anioOrigen: tr.querySelector(".pa").value, importe: tr.querySelector(".pi").value})); }
+function quitarPend(i) { const l = leerPend(); l.splice(i, 1); pintarPend(l); }
+$("#addPend").onclick = () => { const l = leerPend(); l.push({anioOrigen: new Date().getFullYear() - 1, importe: 0}); pintarPend(l); };
+$("#guardarAjustes").onclick = async () => {
+  const valores = {};
+  document.querySelectorAll("#tablaValores .fv[data-isin]").forEach(tr => {
+    const g = n => tr.querySelector('[name="' + n + '"]');
+    valores[tr.dataset.isin] = {precioManual: g("precioManual").value, simular: g("simular").checked ? 1 : 0, alertaMin: g("alertaMin").value, alertaMax: g("alertaMax").value};
+  });
+  try { await post("ajustes", {anioPartida: $("#anioPartida").value, pendientes: leerPend(), valores}); toast("Ajustes guardados"); await cargar(); } catch (e) { toast(e.message); }
+};
+$("#fichRest").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  if (!(await preguntar("Esto sustituye todos los datos por los de la copia. ¿Seguir?"))) { e.target.value = ""; return; }
+  try { await post("restaurar", JSON.parse(await f.text())); toast("Copia restaurada"); await cargar(); } catch (err) { toast(err.message); } e.target.value = "";
+};
+
+limpiarOp(); limpiarRend();
+cargar().catch(e => toast(e.message));
+// refresco automático del Resumen mientras está abierto
+setInterval(() => { if (tab === "resumen" && !document.hidden) cargar().catch(() => {}); }, 120000);
+</script>
+</body>
+</html>
