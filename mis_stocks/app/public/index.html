@@ -233,7 +233,8 @@ function pintarResumen() {
   ];
   $("#kpis").innerHTML = k.map((x, i) => '<div class="kpi' + (i === 0 ? " main" : "") + '"><div class="l">' + x[0] + '</div><div class="v">' + x[1] + '</div><div class="sub">' + x[2] + "</div></div>").join("");
   $("#cartera").innerHTML = S.cartera.length ? S.cartera.map(c =>
-    '<details><summary><span><b>' + esc(c.valor) + '</b> ' + (c.simular ? '<span class="chip">simular</span>' : "") + '<br><span class="sub">' + fq(c.titulos) + " títulos · coste " + eu(c.coste) + "</span></span>" +
+    '<details><summary><span><b>' + esc(c.valor) + '</b> ' + (c.simular ? '<span class="chip">simular</span>' : "") + '<br><span class="sub">' + fq(c.titulos) + " títulos · coste " + eu(c.coste) + "</span>" +
+      '<br><span class="sub">Precio medio ' + f2(c.coste / c.titulos) + " €</span></span>" +
     '<span class="der">' + (c.precio ? '<b>' + f2(c.precio) + " €</b>" : '<span class="sub">sin precio</span>') +
       (c.diaPct !== null && c.diaPct !== undefined ? '<span class="lin"><span class="et">Hoy</span>' + tend(c.diaPct) + "</span>" : "") +
       (c.diaPct !== null && c.diaPct !== undefined ? '<span class="lin"><span class="et">Hoy €</span><b class="' + cls(c.diaEur) + '">' + (c.diaEur > 0 ? "+" : "") + f2(c.diaEur) + " €</b></span>" : "") +
