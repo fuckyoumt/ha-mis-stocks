@@ -473,7 +473,8 @@ function pintarAjustes() {
   $("#version").textContent = "Mis Stocks v" + (S.version || "?");
   $("#infoHA").textContent = S.opciones.ha ? "Conectado a Home Assistant: sensores sensor.mis_stocks_* y avisos " + (S.opciones.notify ? "a notify." + S.opciones.notify : "como notificación persistente") + ". Precios cada " + S.opciones.minutos + " min." +
     (S.opciones.subida ? " Aviso si un valor sube ≥ " + S.opciones.subida + " %" : "") + (S.opciones.bajada ? (S.opciones.subida ? " o baja ≥ " : " Aviso si un valor baja ≥ ") + S.opciones.bajada + " %" : "") +
-    (S.opciones.subida || S.opciones.bajada ? " en " + S.opciones.ventana + " min (se cambia en la Configuración del complemento)." : "") : "Modo de prueba (sin Home Assistant).";
+    (S.opciones.subida || S.opciones.bajada ? " en " + S.opciones.ventana + " min." : "") +
+    (S.opciones.silencio ? " Sin avisos de mercado de " + S.opciones.silencio + "." : "") + " (Se cambia en la Configuración del complemento.)" : "Modo de prueba (sin Home Assistant).";
 }
 function pintarPend(l) {
   $("#tablaPend").innerHTML = '<table><tr><th>Año origen</th><th>Pendiente €</th><th></th></tr>' + l.map((p, i) =>

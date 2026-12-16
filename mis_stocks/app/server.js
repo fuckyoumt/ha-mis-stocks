@@ -382,7 +382,7 @@ function construirHojas(e) {
 }
 // ===== SERVIDOR DEL COMPLEMENTO "MIS STOCKS" PARA HOME ASSISTANT =====
 // Sin dependencias externas: http + fs de Node. Datos en /data/db.json (entra en los backups de HA).
-const VERSION = "1.0.17";
+const VERSION = "1.0.18";
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -418,6 +418,8 @@ function leerOpciones() {
     subidaPct: Number(o.alerta_subida_pct === undefined ? 4 : o.alerta_subida_pct) || 0,
     bajadaPct: Number(o.alerta_bajada_pct || 0) || 0,
     ventanaMin: Math.max(5, Number(o.ventana_minutos || 60)),
+    silencioDesde: /^\d{1,2}:\d{2}$/.test(o.silencio_desde || "") ? o.silencio_desde : "23:00",
+    silencioHasta: /^\d{1,2}:\d{2}$/.test(o.silencio_hasta || "") ? o.silencio_hasta : "08:00",
   };
 }
 let OPC = leerOpciones();
@@ -578,10 +580,21 @@ async function publicarSensores(calc) {
 }
 function yaAvisado(clave) { return DB.avisos[clave]; }
 function marcarAvisado(clave) { DB.avisos[clave] = new Date().toISOString(); guardarDB(); }
+// ¿Estamos en horario de silencio (hora de Madrid)?
+function enSilencio() {
+  const t = Date.now(), loc = new Date(t + offsetMadridMs(t));
+  const min = loc.getUTCHours() * 60 + loc.getUTCMinutes();
+  const m = (s) => { const [h, mm] = s.split(":").map(Number); return h * 60 + mm; };
+  const a = m(OPC.silencioDesde), b = m(OPC.silencioHasta);
+  if (a === b) return false;
+  return a < b ? (min >= a && min < b) : (min >= a || min < b);
+}
 async function revisarAvisos(calc) {
   const hoy = new Date().toISOString().slice(0, 10);
-  // alertas de precio
+  const silencio = enSilencio();
+  // alertas de precio (no se envían en horario de silencio)
   for (const c of calc.cartera) {
+    if (silencio) break;
     if (!c.precio) continue;
     if (c.alertaMin && c.precio <= c.alertaMin && !yaAvisado("min:" + c.isin + ":" + hoy)) {
       marcarAvisado("min:" + c.isin + ":" + hoy);
@@ -592,8 +605,9 @@ async function revisarAvisos(calc) {
       await notificar("Mis Stocks: " + c.valor, c.valor + " está a " + c.precio.toFixed(4) + " €, por encima de tu alerta (" + c.alertaMax + " €).");
     }
   }
-  // subidas / bajadas bruscas dentro de la ventana
+  // subidas / bajadas bruscas dentro de la ventana (no se envían en horario de silencio)
   for (const c of calc.cartera) {
+    if (silencio) break;
     const h = (DB.historial[c.isin] || []).filter(x => Date.now() - x[0] <= OPC.ventanaMin * 60000);
     if (h.length < 2 || c.fuente !== "auto") continue;
     const actual = h[h.length - 1][1];
@@ -831,7 +845,7 @@ const servidor = http.createServer(async (req, res) => {
       const calc = calcularTodo();
       return enviar(res, 200, { ops: DB.ops, rend: DB.rend, valores: DB.valores, pendientes: DB.pendientes, anioPartida: DB.anioPartida,
         precios: DB.precios, cartera: calc.cartera, resumen: calc.resumen, ventas: calc.ventas,
-        hojas: calc.hojas.map(h => h.nombre), version: VERSION, opciones: { notify: OPC.notify_service, minutos: OPC.minutos_precios, ha: !!TOKEN, subida: OPC.subidaPct, bajada: OPC.bajadaPct, ventana: OPC.ventanaMin } });
+        hojas: calc.hojas.map(h => h.nombre), version: VERSION, opciones: { silencio: OPC.silencioDesde + "–" + OPC.silencioHasta, notify: OPC.notify_service, minutos: OPC.minutos_precios, ha: !!TOKEN, subida: OPC.subidaPct, bajada: OPC.bajadaPct, ventana: OPC.ventanaMin } });
     }
     if (p === "/api/hoja" && m === "GET") {
       const h = calcularTodo().hojas.find(x => x.nombre === url.searchParams.get("nombre"));
