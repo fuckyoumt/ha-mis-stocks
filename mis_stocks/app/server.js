@@ -382,7 +382,7 @@ function construirHojas(e) {
 }
 // ===== SERVIDOR DEL COMPLEMENTO "MIS STOCKS" PARA HOME ASSISTANT =====
 // Sin dependencias externas: http + fs de Node. Datos en /data/db.json (entra en los backups de HA).
-const VERSION = "1.0.18";
+const VERSION = "1.0.19";
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -418,8 +418,8 @@ function leerOpciones() {
     subidaPct: Number(o.alerta_subida_pct === undefined ? 4 : o.alerta_subida_pct) || 0,
     bajadaPct: Number(o.alerta_bajada_pct || 0) || 0,
     ventanaMin: Math.max(5, Number(o.ventana_minutos || 60)),
-    silencioDesde: /^\d{1,2}:\d{2}$/.test(o.silencio_desde || "") ? o.silencio_desde : "23:00",
-    silencioHasta: /^\d{1,2}:\d{2}$/.test(o.silencio_hasta || "") ? o.silencio_hasta : "08:00",
+    silencioDesde: /^\d{1,2}:\d{2}$/.test(o.silencio_desde || "") ? o.silencio_desde : "23:30",
+    silencioHasta: /^\d{1,2}:\d{2}$/.test(o.silencio_hasta || "") ? o.silencio_hasta : "07:30",
   };
 }
 let OPC = leerOpciones();
