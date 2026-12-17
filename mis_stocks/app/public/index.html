@@ -86,6 +86,18 @@ label.chk input{width:20px;height:20px}
 .simsel{margin-bottom:8px}.simsel select{padding:7px}
 button.sim{margin-top:6px;padding:4px 10px;font-size:12px}
 button.sim.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.nw{white-space:nowrap}
+.der .pc{font-size:14px;font-weight:600}
+.der .ex{font-size:12px}
+.kpi.main .tend{font-size:19px;font-weight:600}
+.kpi.main .tend.sem{font-size:16px}
+.kpi.main .tend small{font-size:12px;font-weight:normal;opacity:.85}
+#hoja table{font-size:12px;width:auto;min-width:100%}
+#hoja th,#hoja td{padding:4px 5px}
+#hoja tr.t td{white-space:normal;vertical-align:bottom;font-size:11px;line-height:1.2;min-width:3.5em}
+#hoja td.tx{white-space:normal;min-width:6em;max-width:11em;line-height:1.25}
+#hoja td.isin{font-size:11px;color:var(--sub)}
+.elegido:not(.hide){display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--chip);border-radius:8px;padding:8px 10px}
 </style>
 </head>
 <body>
@@ -121,7 +133,13 @@ button.sim.on{background:var(--acc);color:#fff;border-color:var(--acc)}
         <div class="g">
           <div><label>Tipo</label><select name="tipo"><option value="C">Compra</option><option value="V">Venta</option></select></div>
           <div><label>Fecha</label><input type="date" name="fecha" required></div>
-          <div class="full"><label>Valor</label><select id="selValor"></select></div>
+          <div class="full"><label>Valor</label>
+            <div id="valorElegido" class="elegido hide"></div>
+            <div id="buscaValorBox">
+              <div class="bar" style="margin-bottom:0"><input id="buscaValor" placeholder="Nombre o ISIN" autocomplete="off" style="flex:1"><button class="b2" type="button" id="btnBuscaValor">Buscar</button></div>
+              <div class="res" id="resValor"></div>
+            </div>
+          </div>
           <div class="full hide" id="nuevoValor"><div class="g">
             <div><label>ISIN</label><input name="isin" placeholder="Ej. US67066G1040" autocomplete="off"></div>
             <div><label>Nombre</label><input name="valor" placeholder="Ej. Nvidia"></div></div></div>
@@ -238,7 +256,7 @@ const fq = x => Number(x).toLocaleString("es-ES", {maximumFractionDigits: 6});
 const eu = x => x === null || x === undefined ? "—" : f2(x) + " €";
 const cls = x => x > 0 ? "pos" : x < 0 ? "neg" : "";
 const tend = (pct, eurx) => pct === null || pct === undefined ? "" :
-  '<span class="' + cls(pct) + '">' + (pct > 0.005 ? "▲" : pct < -0.005 ? "▼" : "▬") + " " + (pct > 0 ? "+" : "") + f2(pct) + " %" + (eurx !== undefined ? " (" + (eurx > 0 ? "+" : "") + f2(eurx) + " €)" : "") + "</span>";
+  '<span class="' + cls(pct) + '">' + (pct > 0.005 ? "▲" : pct < -0.005 ? "▼" : "▬") + " " + (pct > 0 ? "+" : "") + f2(pct) + " %" + (eurx !== undefined ? " <small>(" + (eurx > 0 ? "+" : "") + f2(eurx) + " €)</small>" : "") + "</span>";
 const fd = iso => iso ? iso.slice(8, 10) + "/" + iso.slice(5, 7) + "/" + iso.slice(0, 4) : "";
 const esc = s => String(s === undefined || s === null ? "" : s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 function preguntar(txt) {
@@ -270,14 +288,14 @@ $("#nav").onclick = e => { if (e.target.dataset.t) mostrar(e.target.dataset.t); 
 
 async function cargar() {
   S = await api("estado");
-  pintarResumen(); pintarOps(); pintarRend(); pintarAjustes(); pintarInformesSel(); rellenarListaIsin(); rellenarSelRend();
+  pintarResumen(); pintarOps(); pintarRend(); pintarAjustes(); pintarInformesSel(); rellenarSelRend(); if (!$("#buscaValorBox").classList.contains("hide")) filtrarValor();
 }
 
 function pintarResumen() {
   const r = S.resumen;
   $("#anioR").textContent = r.anio; $("#anioR2").textContent = r.anio;
   const k = [
-    ["Valor cartera", eu(r.valorCartera), (r.hoyPct !== null && r.hoyPct !== undefined ? '<div class="tend">Hoy ' + tend(r.hoyPct, r.hoyEur) + "</div>" : "") + (r.variacionDiaPct !== null ? '<div class="tend sem">Semana ' + tend(r.variacionDiaPct, r.variacionDiaEur) + "</div>" : "") + (r.sinPrecio.length ? "Sin precio: " + r.sinPrecio.join(", ") : "Coste " + eu(r.costeCartera))],
+    ["Valor cartera", eu(r.valorCartera), (r.hoyPct !== null && r.hoyPct !== undefined ? '<div class="tend">Hoy ' + tend(r.hoyPct, r.hoyEur) + "</div>" : "") + (r.variacionDiaPct !== null ? '<div class="tend sem">Semana ' + tend(r.variacionDiaPct, r.variacionDiaEur) + "</div>" : "") + (r.sinPrecio.length ? "Sin precio: " + r.sinPrecio.join(", ") : '<span class="nw">Coste ' + eu(r.costeCartera) + "</span>")],
     ["Plusvalía latente", '<span class="' + cls(r.latente) + '">' + eu(r.latente) + "</span>", "Minusvalías: " + eu(r.latenteNegativo)],
     ["Ganancia ventas " + r.anio, '<span class="' + cls(r.gananciaAnio) + '">' + eu(r.gananciaAnio) + "</span>", ""],
   ];
@@ -288,11 +306,12 @@ function pintarResumen() {
   $("#kpisRenta").innerHTML = kr.map(x => '<div class="kpi"><div class="l">' + x[0] + '</div><div class="v">' + x[1] + '</div><div class="sub">' + x[2] + "</div></div>").join("");
   $("#kpis").innerHTML = k.map((x, i) => '<div class="kpi' + (i === 0 ? " main" : "") + '"><div class="l">' + x[0] + '</div><div class="v">' + x[1] + '</div><div class="sub">' + x[2] + "</div></div>").join("");
   $("#cartera").innerHTML = S.cartera.length ? S.cartera.slice().sort((x, y) => (y.precio ? y.titulos * y.precio : -1) - (x.precio ? x.titulos * x.precio : -1)).map(c =>
-    '<details><summary><span><b>' + esc(c.valor) + '</b> ' + (c.simular ? '<span class="chip">simular' + (c.simTitulos > 0 && c.simTitulos < c.titulos ? " " + fq(c.simTitulos) : "") + "</span>" : "") + '<br><span class="sub">' + fq(c.titulos) + " títulos · coste " + eu(c.coste) + "</span>" +
-      '<br><span class="sub">Precio medio ' + f2(c.coste / c.titulos) + " €</span></span>" +
+    '<details><summary><span><b>' + esc(c.valor) + '</b> ' + (c.simular ? '<span class="chip">simular' + (c.simTitulos > 0 && c.simTitulos < c.titulos ? " " + fq(c.simTitulos) : "") + "</span>" : "") + '<br><span class="sub nw">' + fq(c.titulos) + " títulos</span>" +
+      '<br><span class="sub nw">Coste ' + eu(c.coste) + "</span>" +
+      '<br><span class="sub nw">Precio medio ' + f2(c.coste / c.titulos) + " €</span></span>" +
     '<span class="der">' + (c.precio ? '<span class="lin"><b>' + f2(c.precio) + " €</b>" + (c.fuente === "auto" && c.moneda && c.moneda !== "EUR" && c.original > 0 ? ' <small class="sub">' + (c.moneda === "USD" ? f2(c.original) + " $" : f2(c.original) + " " + esc(c.moneda)) + "</small>" : "") + "</span>" : '<span class="sub">sin precio</span>') +
-      (c.diaPct !== null && c.diaPct !== undefined ? '<span class="lin"><span class="et">Hoy</span>' + tend(c.diaPct) + "</span>" : "") +
-      (c.diaPct !== null && c.diaPct !== undefined ? '<span class="lin"><span class="et">Hoy €</span><b class="' + cls(c.diaEur) + '">' + (c.diaEur > 0 ? "+" : "") + f2(c.diaEur) + " €</b></span>" : "") +
+      (c.diaPct !== null && c.diaPct !== undefined ? '<span class="lin"><span class="et">Hoy</span><span class="pc">' + tend(c.diaPct) + "</span></span>" : "") +
+      (c.diaPct !== null && c.diaPct !== undefined ? '<span class="lin"><span class="et">Hoy €</span><span class="ex ' + cls(c.diaEur) + '">' + (c.diaEur > 0 ? "+" : "") + f2(c.diaEur) + " €</span></span>" : "") +
       (c.variacionPct !== null ? '<span class="lin"><span class="et">7d</span>' + tend(c.variacionPct) + "</span>" : "") +
       (c.latente === null ? "" : '<span class="lin"><span class="et">Desde compra</span><span class="' + cls(c.latente) + '">' + (c.latente > 0 ? "+" : "") + f2(c.latente) + " €</span></span>") +
       "</span></summary>" +
@@ -363,27 +382,68 @@ $("#btnPrecios").onclick = refrescar;
 $("#btnRefresco").onclick = refrescar;
 
 // ---- operaciones
-function rellenarListaIsin() {
+// buscador de valor (como en Alertas de precio)
+const norm = x => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+function listaLocal() {
   const m = {}; for (const o of S.ops) m[o.isin] = o.valor;
+  for (const a of S.alertas || []) if (!String(a.clave).startsWith("Y:") && !m[a.clave]) m[a.clave] = a.nombre;
   const abiertos = new Set(S.cartera.map(c => c.isin));
-  const orden = Object.keys(m).sort((a, b) => m[a].localeCompare(m[b]));
-  const sel = $("#selValor"), act = sel.value;
-  sel.innerHTML = '<option value="">— Elige un valor —</option>' +
-    '<optgroup label="En cartera">' + orden.filter(i => abiertos.has(i)).map(i => '<option value="' + i + '">' + esc(m[i]) + "</option>").join("") + "</optgroup>" +
-    '<optgroup label="Otros valores">' + orden.filter(i => !abiertos.has(i)).map(i => '<option value="' + i + '">' + esc(m[i]) + "</option>").join("") + "</optgroup>" +
-    '<option value="__nuevo">+ Valor nuevo…</option>';
-  sel.value = act;
+  return Object.keys(m).map(i => ({isin: i, nombre: m[i], tipo: abiertos.has(i) ? "en cartera" : "tus valores"}))
+    .sort((a, b) => (a.tipo === "en cartera" ? 0 : 1) - (b.tipo === "en cartera" ? 0 : 1) || a.nombre.localeCompare(b.nombre));
 }
-function elegirValor() {
-  const v = $("#selValor").value, nuevo = v === "__nuevo";
-  $("#nuevoValor").classList.toggle("hide", !nuevo);
-  if (nuevo) { fOp.isin.value = ""; fOp.valor.value = ""; fOp.isin.focus(); }
-  else { fOp.isin.value = v; const o = S.ops.find(x => x.isin === v); fOp.valor.value = o ? o.valor : ""; }
+function pintarResValor(extra) {
+  const l = window._resV || [];
+  $("#resValor").innerHTML = l.map((x, i) => '<button class="b2" type="button" onclick="elegirResValor(' + i + ')"><b>' + esc(x.nombre) + '</b> <span class="chip">' + x.tipo + '</span><br><span class="sub">' +
+      esc(x.isin || x.simbolo) + (x.bolsa ? " · " + esc(x.bolsa) : "") + "</span></button>").join("") + (extra || "") +
+    '<button class="b2" type="button" onclick="valorManual(\'\')">+ Valor nuevo: escribir ISIN y nombre</button>';
+}
+function filtrarValor() {
+  if (!S) return;
+  const q = norm($("#buscaValor").value.trim()), l = listaLocal();
+  window._resV = (q ? l.filter(x => norm(x.nombre).includes(q) || norm(x.isin).includes(q)) : l.filter(x => x.tipo === "en cartera")).slice(0, 12);
+  pintarResValor(q && !window._resV.length ? '<p class="sub">No está entre tus valores. Pulsa Buscar para buscarlo en Yahoo.</p>' : "");
+}
+async function buscarValor() {
+  const q = $("#buscaValor").value.trim(); if (q.length < 2) { toast("Escribe un ISIN o un nombre"); return; }
+  filtrarValor(); const loc = window._resV.slice();
+  pintarResValor('<p class="sub">Buscando en Yahoo…</p>');
+  try {
+    const r = await api("buscar?q=" + encodeURIComponent(q));
+    const ya = new Set(loc.map(x => x.isin));
+    window._resV = loc.concat(r.resultados.filter(x => !x.isin || !ya.has(x.isin)).map(x => Object.assign({}, x, {tipo: "nuevo"})));
+    pintarResValor(r.resultados.length ? "" : '<p class="sub">Yahoo no encuentra nada con eso.</p>');
+  } catch (e) { window._resV = loc; pintarResValor(""); toast(e.message); }
+}
+function elegirResValor(i) {
+  const x = window._resV[i]; if (!x) return;
+  if (x.isin) fijarValor(x.isin, x.nombre); else valorManual(x.nombre);
+}
+function fijarValor(isin, nombre) {
+  fOp.isin.value = isin; fOp.valor.value = nombre;
+  $("#nuevoValor").classList.add("hide"); $("#buscaValorBox").classList.add("hide");
+  const car = S && S.cartera.find(c => c.isin === isin);
+  $("#valorElegido").innerHTML = '<span><b>' + esc(nombre) + '</b><br><span class="sub">' + esc(isin) + (car ? " · " + fq(car.titulos) + " títulos en cartera" : "") + '</span></span><button class="b2" type="button" onclick="cambiarValor(true)">Cambiar</button>';
+  $("#valorElegido").classList.remove("hide");
   prevOp();
 }
+function valorManual(nombre) {
+  fOp.isin.value = ""; fOp.valor.value = nombre || "";
+  $("#buscaValorBox").classList.add("hide"); $("#nuevoValor").classList.remove("hide");
+  $("#valorElegido").innerHTML = '<span><b>Valor nuevo</b><br><span class="sub">Escribe su ISIN' + (nombre ? "" : " y su nombre") + '</span></span><button class="b2" type="button" onclick="cambiarValor(true)">Cambiar</button>';
+  $("#valorElegido").classList.remove("hide");
+  fOp.isin.focus(); prevOp();
+}
+function cambiarValor(foco) {
+  fOp.isin.value = ""; fOp.valor.value = "";
+  $("#valorElegido").classList.add("hide"); $("#nuevoValor").classList.add("hide"); $("#buscaValorBox").classList.remove("hide");
+  $("#buscaValor").value = ""; filtrarValor(); prevOp();
+  if (foco) $("#buscaValor").focus();
+}
 const fOp = $("#fOp");
-function limpiarOp() { fOp.reset(); fOp.id.value = ""; $("#selValor").value = ""; $("#nuevoValor").classList.add("hide"); fOp.fecha.value = new Date().toISOString().slice(0, 10); $("#tituloOp").textContent = "Nueva compra o venta"; $("#prevOp").textContent = ""; }
-$("#selValor").addEventListener("change", elegirValor);
+function limpiarOp() { fOp.reset(); fOp.id.value = ""; cambiarValor(false); fOp.fecha.value = new Date().toISOString().slice(0, 10); $("#tituloOp").textContent = "Nueva compra o venta"; $("#prevOp").textContent = ""; }
+$("#buscaValor").addEventListener("input", filtrarValor);
+$("#buscaValor").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); buscarValor(); } });
+$("#btnBuscaValor").onclick = buscarValor;
 fOp.isin.addEventListener("input", prevOp);
 fOp.origen.addEventListener("change", () => { if (fOp.origen.value === "Plan" || fOp.origen.value === "Saveback" || fOp.origen.value === "Regalo") fOp.comision.value = "0"; });
 ["cantidad", "precio", "comision", "otros", "tipo"].forEach(n => fOp[n].addEventListener("input", prevOp));
@@ -407,7 +467,7 @@ fOp.onsubmit = async e => {
 function editarOp(id) {
   const o = S.ops.find(x => x.id === id); if (!o) return;
   for (const k of ["id", "tipo", "fecha", "isin", "valor", "cantidad", "precio", "comision", "otros", "origen", "retSb", "nota"]) fOp[k].value = o[k] === undefined ? "" : o[k];
-  const sel = $("#selValor"); sel.value = o.isin; $("#nuevoValor").classList.add("hide");
+  fijarValor(o.isin, o.valor);
   $("#tituloOp").textContent = "Editar operación nº " + id; prevOp(); mostrar("nueva");
 }
 async function borrarOp(id) {
@@ -504,14 +564,16 @@ async function cargarHoja() {
   const tit = new Set(h.titulos);
   const fmt = (v, f) => {
     if (typeof v !== "number") return esc(v);
-    if (f === "dd/mm/yyyy") { const d = new Date((v - 25569) * 86400000); return d.toISOString().slice(8, 10) + "/" + d.toISOString().slice(5, 7) + "/" + d.toISOString().slice(0, 4); }
+    if (f === "dd/mm/yyyy") { const d = new Date((v - 25569) * 86400000); return d.toISOString().slice(8, 10) + "/" + d.toISOString().slice(5, 7) + "/" + d.toISOString().slice(2, 4); }
     if (f === "#,##0.00") return '<span class="' + cls(0) + '">' + f2(v) + "</span>";
     if (f === "#,##0.######") return fq(v);
     return esc(v);
   };
   const nc = Math.max(...h.filas.map(f => f.length));
   $("#hoja").innerHTML = "<table>" + h.filas.map((f, i) => '<tr class="' + (tit.has(i) ? "t" : "") + '">' + (f.length <= 1 ? '<td colspan="' + nc + '" style="white-space:normal">' + esc(f[0] === undefined ? "" : f[0]) + "</td>" : f.map((v, j) => {
-    const n = typeof v === "number"; return "<td" + (n ? ' class="n"' : "") + ">" + fmt(v, h.formatos[j]) + "</td>"; }).join("")) + "</tr>").join("") + "</table>";
+    const n = typeof v === "number", s = String(v === undefined || v === null ? "" : v);
+    const c = n ? "n" : /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(s) ? "isin" : s.length > 12 && !tit.has(i) ? "tx" : "";
+    return "<td" + (c ? ' class="' + c + '"' : "") + ">" + fmt(v, h.formatos[j]) + "</td>"; }).join("")) + "</tr>").join("") + "</table>";
 }
 $("#selHoja").onchange = cargarHoja;
 $("#btnCsv").onclick = () => { location.href = "api/hoja?csv=1&nombre=" + encodeURIComponent($("#selHoja").value); };

@@ -382,7 +382,7 @@ function construirHojas(e) {
 }
 // ===== SERVIDOR DEL COMPLEMENTO "MIS STOCKS" PARA HOME ASSISTANT =====
 // Sin dependencias externas: http + fs de Node. Datos en /data/db.json (entra en los backups de HA).
-const VERSION = "1.0.32";
+const VERSION = "1.0.33";
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -480,10 +480,25 @@ function entradas() {
   return { ops, rend, precios, pendientes: DB.pendientes.map(p => ({ anioOrigen: Number(p.anioOrigen), importe: Number(p.importe) })),
     anioPartida: Number(DB.anioPartida), hoy: hoySerial() };
 }
+// En cada tabla que empieza con cabecera "ISIN","Valor", pone Valor delante de ISIN (hasta la siguiente fila vacía o de una sola celda)
+function ponerValorAntesDeIsin(h) {
+  let col = -1;
+  for (const f of h.filas) {
+    const i = f.findIndex((x, k) => x === "ISIN" && f[k + 1] === "Valor");
+    if (i >= 0) { col = i; [f[i], f[i + 1]] = [f[i + 1], f[i]]; continue; }
+    if (f.length <= 1) { col = -1; continue; }
+    if (col >= 0 && f.length > col + 1 && f[col + 1] !== "") [f[col], f[col + 1]] = [f[col + 1], f[col]];
+  }
+  if (h.anchos) {
+    const c = h.filas.map(f => f.indexOf("Valor")).find(i => i > 0 && h.filas.some(f => f[i + 1] === "ISIN"));
+    if (c !== undefined) [h.anchos[c], h.anchos[c + 1]] = [h.anchos[c + 1], h.anchos[c]];
+  }
+}
 function calcularTodo() {
   const e = entradas();
   const hojas = construirHojas(e);
   for (const h of hojas) for (const f of h.filas) for (let i = 0; i < f.length; i++) if (f[i] === "Fila RV") f[i] = "Nº op.";
+  for (const h of hojas) ponerValorAntesDeIsin(h);
   const res = calcularFIFO(e.ops);
   // cartera por valor
   const porIsin = {};
