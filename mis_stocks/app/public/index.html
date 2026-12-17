@@ -211,6 +211,7 @@ async function api(ruta, op) {
   if (!r.ok) throw new Error(j.error || ("Error " + r.status));
   return j;
 }
+const consolidado = x => x && (x.consolidado === true || Number(x.id) < 20000);
 const post = (ruta, cuerpo) => api(ruta, {method: "POST", body: JSON.stringify(cuerpo)});
 
 function mostrar(t) {
@@ -384,7 +385,7 @@ function pintarOps() {
         return '<div class="row"><span><span class="chip ' + (o.tipo === "C" ? "c" : "v") + '">' + o.tipo + "</span> " + fd(o.fecha) + ' <span class="sub">nº ' + o.id + (o.origen !== "Manual" ? " · " + o.origen : "") + "</span><br>" +
           fq(o.cantidad) + " × " + f2(o.precio) + " €" + (o.comision ? ' <span class="sub">+' + f2(o.comision) + "</span>" : "") + (o.nota ? '<br><span class="sub">' + esc(o.nota) + "</span>" : "") + "</span>" +
           '<span style="text-align:right">' + (v ? '<b class="' + cls(v.resultado) + '">' + eu(v.resultado) + "</b>" + (v.aplazada < 0 ? '<br><span class="sub">aplazada 2 meses</span>' : "") + "<br>" : "") +
-          '<button class="b2" onclick="editarOp(' + o.id + ')">✎</button> <button class="b2 del" onclick="borrarOp(' + o.id + ')">🗑</button></span></div>'; }).join("") + "</details>";
+          '<button class="b2" onclick="editarOp(' + o.id + ')">✎</button> ' + (consolidado(o) ? '<span class="sub" title="Consolidada">🔒</span>' : '<button class="b2 del" onclick="borrarOp(' + o.id + ')">🗑</button>') + "</span></div>"; }).join("") + "</details>";
   }).join("") || '<p class="sub">Sin apuntes.</p>';
 }
 $("#filtroOps").oninput = pintarOps; $("#anioOps").onchange = pintarOps;
@@ -435,7 +436,7 @@ function pintarRend() {
   let tb = 0, tr = 0; for (const r of l) { tb += r.bruto; tr += r.retencion; }
   $("#listaRend").innerHTML = '<p class="sub">Total ' + sel.value + ": bruto " + eu(tb) + " · retención " + eu(tr) + ". El saveback se calcula solo desde las operaciones.</p>" +
     l.map(r => '<div class="row"><span>' + fd(r.fecha) + ' <span class="chip">' + esc(r.tipo) + "</span><br>" + esc(r.valor) + "</span>" +
-      '<span style="text-align:right"><b>' + eu(r.bruto) + '</b><br><span class="sub">ret. ' + f2(r.retencion) + '</span><br><button class="b2" onclick="editarRend(' + r.id + ')">✎</button> <button class="b2 del" onclick="borrarRend(' + r.id + ')">🗑</button></span></div>').join("");
+      '<span style="text-align:right"><b>' + eu(r.bruto) + '</b><br><span class="sub">ret. ' + f2(r.retencion) + '</span><br><button class="b2" onclick="editarRend(' + r.id + ')">✎</button> ' + (consolidado(r) ? '<span class="sub" title="Consolidado">🔒</span>' : '<button class="b2 del" onclick="borrarRend(' + r.id + ')">🗑</button>') + "</span></div>").join("");
 }
 $("#anioRend").onchange = pintarRend;
 

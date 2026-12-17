@@ -382,7 +382,7 @@ function construirHojas(e) {
 }
 // ===== SERVIDOR DEL COMPLEMENTO "MIS STOCKS" PARA HOME ASSISTANT =====
 // Sin dependencias externas: http + fs de Node. Datos en /data/db.json (entra en los backups de HA).
-const VERSION = "1.0.20";
+const VERSION = "1.0.21";
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -450,6 +450,9 @@ function guardarDB() {
   fs.writeFileSync(tmp, JSON.stringify(DB, null, 1));
   fs.renameSync(tmp, DB_FILE);
 }
+
+// Apuntes consolidados: los migrados de Mis Stocks.xlsx (ids < 20000) no se pueden borrar
+function esConsolidado(x) { return !!x && (x.consolidado === true || Number(x.id) < 20000); }
 
 // ---------- fechas ----------
 function isoASerial(iso) { const [y, m, d] = iso.split("-").map(Number); return Math.round(Date.UTC(y, m - 1, d) / 86400000) + 25569; }
@@ -871,7 +874,11 @@ const servidor = http.createServer(async (req, res) => {
       return enviar(res, 200, { ok: true, id: o.id });
     }
     let mm = p.match(/^\/api\/ops\/(\d+)$/);
-    if (mm && m === "DELETE") { DB.ops = DB.ops.filter(x => x.id !== Number(mm[1])); guardarDB(); publicarSensores(calcularTodo()); return enviar(res, 200, { ok: true }); }
+    if (mm && m === "DELETE") {
+      const o = DB.ops.find(x => x.id === Number(mm[1]));
+      if (esConsolidado(o)) throw new Error("Operación consolidada: no se puede borrar");
+      DB.ops = DB.ops.filter(x => x.id !== Number(mm[1])); guardarDB(); publicarSensores(calcularTodo()); return enviar(res, 200, { ok: true });
+    }
     if (p === "/api/rend" && m === "POST") {
       const b = await leerCuerpo(req); const r = limpiarRend(b);
       if (b.id) { const i = DB.rend.findIndex(x => x.id === Number(b.id)); if (i < 0) throw new Error("No existe"); r.id = Number(b.id); DB.rend[i] = r; }
@@ -879,7 +886,11 @@ const servidor = http.createServer(async (req, res) => {
       guardarDB(); publicarSensores(calcularTodo()); return enviar(res, 200, { ok: true, id: r.id });
     }
     mm = p.match(/^\/api\/rend\/(\d+)$/);
-    if (mm && m === "DELETE") { DB.rend = DB.rend.filter(x => x.id !== Number(mm[1])); guardarDB(); return enviar(res, 200, { ok: true }); }
+    if (mm && m === "DELETE") {
+      const r = DB.rend.find(x => x.id === Number(mm[1]));
+      if (esConsolidado(r)) throw new Error("Apunte consolidado: no se puede borrar");
+      DB.rend = DB.rend.filter(x => x.id !== Number(mm[1])); guardarDB(); return enviar(res, 200, { ok: true });
+    }
     if (p === "/api/ajustes" && m === "POST") {
       const b = await leerCuerpo(req);
       if (b.anioPartida !== undefined) DB.anioPartida = Number(b.anioPartida);
