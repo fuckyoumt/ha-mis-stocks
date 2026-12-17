@@ -382,7 +382,7 @@ function construirHojas(e) {
 }
 // ===== SERVIDOR DEL COMPLEMENTO "MIS STOCKS" PARA HOME ASSISTANT =====
 // Sin dependencias externas: http + fs de Node. Datos en /data/db.json (entra en los backups de HA).
-const VERSION = "1.0.24";
+const VERSION = "1.0.25";
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -542,7 +542,18 @@ function calcularTodo() {
     hoyEur: valAntDia > 0 ? diaEur : null, hoyPct: valAntDia > 0 ? diaEur / valAntDia * 100 : null,
     variacionDiaEur: valAnt > 0 ? varEur : null, variacionDiaPct: valAnt > 0 ? varEur / valAnt * 100 : null, sinPrecio: cartera.filter(c => !c.precio).map(c => c.valor) };
   const ventas = res.ventas.map(v => ({ id: v.op.fila, isin: v.op.isin, fecha: serialAIso(v.op.fecha), resultado: v.resultado, aplazada: v.aplazada }));
-  return { hojas, cartera, resumen, ventas };
+  // valores vigilados que no están en cartera (solo para alertas)
+  const enCartera = new Set(cartera.map(c => c.isin));
+  const vigilados = Object.keys(DB.valores).filter(k => DB.valores[k].vigilar && !enCartera.has(k)).map(k => {
+    const v = DB.valores[k], p = precioEfectivo(k);
+    const antDia = p.fuente === "auto" && p.anteriorDia > 0 ? p.anteriorDia : 0;
+    return { isin: k, valor: v.nombre || k, precio: p.precio || null, fuente: p.fuente, moneda: p.moneda || "", original: p.original || 0, ts: p.ts || null,
+      simbolo: v.simbolo || "", latente: null, diaPct: antDia ? (p.precio / antDia - 1) * 100 : null, alertaMin: v.alertaMin || null, alertaMax: v.alertaMax || null };
+  });
+  const alertas = cartera.concat(vigilados).filter(c => c.alertaMin || c.alertaMax || (DB.valores[c.isin] || {}).vigilar).map(c => ({
+    clave: c.isin, nombre: c.valor, precio: c.precio, moneda: c.moneda, original: c.original, diaPct: c.diaPct, simbolo: c.simbolo,
+    min: c.alertaMin, max: c.alertaMax, enCartera: enCartera.has(c.isin) })).sort((a, b) => a.nombre.localeCompare(b.nombre));
+  return { hojas, cartera, resumen, ventas, vigilados, alertas };
 }
 
 // ---------- Home Assistant: sensores y notificaciones ----------
@@ -596,7 +607,8 @@ async function revisarAvisos(calc) {
   const hoy = new Date().toISOString().slice(0, 10);
   const silencio = enSilencio();
   // alertas de precio (no se envían en horario de silencio)
-  for (const c of calc.cartera) {
+  const seguidos = calc.cartera.concat(calc.vigilados || []);
+  for (const c of seguidos) {
     if (silencio) break;
     if (!c.precio) continue;
     if (c.alertaMin && c.precio <= c.alertaMin && !yaAvisado("min:" + c.isin + ":" + hoy)) {
@@ -609,7 +621,7 @@ async function revisarAvisos(calc) {
     }
   }
   // subidas / bajadas bruscas dentro de la ventana (no se envían en horario de silencio)
-  for (const c of calc.cartera) {
+  for (const c of seguidos) {
     if (silencio) break;
     const h = (DB.historial[c.isin] || []).filter(x => Date.now() - x[0] <= OPC.ventanaMin * 60000);
     if (h.length < 2 || c.fuente !== "auto") continue;
@@ -621,7 +633,7 @@ async function revisarAvisos(calc) {
     if (OPC.subidaPct > 0 && sube >= OPC.subidaPct && !reciente("sube:" + c.isin)) {
       marcarAvisado("sube:" + c.isin);
       await notificar("Mis Stocks: " + c.valor + " sube " + sube.toFixed(1) + " %",
-        c.valor + " ha subido un " + sube.toFixed(1) + " % en menos de " + OPC.ventanaMin + " min (de " + min.toFixed(2) + " € a " + actual.toFixed(2) + " €). Latente: " + eur(c.latente || 0) + ".");
+        c.valor + " ha subido un " + sube.toFixed(1) + " % en menos de " + OPC.ventanaMin + " min (de " + min.toFixed(2) + " € a " + actual.toFixed(2) + " €)." + (c.latente !== null && c.latente !== undefined ? " Latente: " + eur(c.latente) + "." : ""));
     }
     if (OPC.bajadaPct > 0 && -baja >= OPC.bajadaPct && !reciente("baja:" + c.isin)) {
       marcarAvisado("baja:" + c.isin);
@@ -756,8 +768,8 @@ async function actualizarPrecios() {
   const errores = [];
   try {
     const calc0 = calcularTodo();
-    await completarSimbolos(calc0.cartera.map(c => c.isin));
-    for (const c of calc0.cartera) {
+    await completarSimbolos(calc0.cartera.map(c => c.isin).concat(calc0.vigilados.filter(c => /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(c.isin)).map(c => c.isin)));
+    for (const c of calc0.cartera.concat(calc0.vigilados)) {
       const sim = (DB.valores[c.isin] || {}).simbolo;
       if (!sim) continue;
       try {
@@ -850,7 +862,7 @@ const servidor = http.createServer(async (req, res) => {
       const calc = calcularTodo();
       return enviar(res, 200, { ops: DB.ops, rend: DB.rend, valores: DB.valores, pendientes: DB.pendientes, anioPartida: DB.anioPartida,
         precios: DB.precios, cartera: calc.cartera, resumen: calc.resumen, ventas: calc.ventas,
-        hojas: calc.hojas.map(h => h.nombre), version: VERSION, opciones: { silencio: OPC.silencioDesde + "–" + OPC.silencioHasta, notify: OPC.notify_service, minutos: OPC.minutos_precios, ha: !!TOKEN, subida: OPC.subidaPct, bajada: OPC.bajadaPct, ventana: OPC.ventanaMin } });
+        alertas: calc.alertas, hojas: calc.hojas.map(h => h.nombre), version: VERSION, opciones: { silencio: OPC.silencioDesde + "–" + OPC.silencioHasta, notify: OPC.notify_service, minutos: OPC.minutos_precios, ha: !!TOKEN, subida: OPC.subidaPct, bajada: OPC.bajadaPct, ventana: OPC.ventanaMin } });
     }
     if (p === "/api/hoja" && m === "GET") {
       const h = calcularTodo().hojas.find(x => x.nombre === url.searchParams.get("nombre"));
@@ -903,7 +915,8 @@ const servidor = http.createServer(async (req, res) => {
           simbolo: v.simbolo === undefined ? (ant.simbolo || "") : String(v.simbolo).trim(),
           precioManual: num(v.precioManual, 0),
           simular: v.simular === undefined ? (ant.simular || 0) : (Number(v.simular) ? 1 : 0),
-          alertaMin: num(v.alertaMin, 0) || null, alertaMax: num(v.alertaMax, 0) || null });
+          alertaMin: v.alertaMin === undefined ? (ant.alertaMin || null) : (num(v.alertaMin, 0) || null),
+          alertaMax: v.alertaMax === undefined ? (ant.alertaMax || null) : (num(v.alertaMax, 0) || null) });
       }
       guardarDB(); publicarSensores(calcularTodo()); return enviar(res, 200, { ok: true });
     }
@@ -918,6 +931,40 @@ const servidor = http.createServer(async (req, res) => {
       return enviar(res, 200, { ok: true });
     }
     if (p === "/api/precios" && m === "POST") return enviar(res, 200, await actualizarPrecios());
+    if (p === "/api/buscar" && m === "GET") {
+      const q = String(url.searchParams.get("q") || "").trim();
+      if (q.length < 2) return enviar(res, 200, { resultados: [] });
+      const r = await fetch("https://query2.finance.yahoo.com/v1/finance/search?q=" + encodeURIComponent(q) + "&quotesCount=8&newsCount=0", { headers: { "User-Agent": "Mozilla/5.0 (HomeAssistant MisStocks)" } });
+      if (!r.ok) throw new Error("Yahoo: HTTP " + r.status);
+      const j = await r.json();
+      const esIsin = /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(q.toUpperCase());
+      const resultados = (j.quotes || []).filter(x => x.symbol && ["EQUITY", "ETF", "MUTUALFUND", "INDEX", "CRYPTOCURRENCY"].includes(x.quoteType))
+        .map(x => ({ simbolo: x.symbol, nombre: x.longname || x.shortname || x.symbol, bolsa: x.exchDisp || x.exchange || "", isin: esIsin ? q.toUpperCase() : "" }));
+      return enviar(res, 200, { resultados });
+    }
+    if (p === "/api/alerta" && m === "POST") {
+      const b = await leerCuerpo(req);
+      const clave = String(b.clave || (b.isin ? String(b.isin).toUpperCase() : (b.simbolo ? "Y:" + b.simbolo : ""))).trim();
+      if (!clave) throw new Error("Falta el valor");
+      const enCartera = calcularTodo().cartera.some(c => c.isin === clave);
+      const v = DB.valores[clave] || (DB.valores[clave] = { simbolo: "", precioManual: 0, simular: 0 });
+      v.vigilar = 1; if (!enCartera && b.nombre) v.nombre = String(b.nombre);
+      if (b.simbolo && !v.simbolo) { v.simbolo = String(b.simbolo); v.simboloAuto = true; }
+      if (b.min !== undefined) v.alertaMin = num(b.min, 0) || null;
+      if (b.max !== undefined) v.alertaMax = num(b.max, 0) || null;
+      guardarDB();
+      if (!DB.precios[clave]) setTimeout(() => actualizarPrecios().catch(e => log("precios:", e.message)), 300);
+      return enviar(res, 200, { ok: true, clave });
+    }
+    if (p === "/api/alerta" && m === "DELETE") {
+      const clave = String(url.searchParams.get("clave") || "");
+      const v = DB.valores[clave];
+      if (v) {
+        v.alertaMin = null; v.alertaMax = null;
+        if (v.vigilar) { delete v.vigilar; if (!DB.ops.some(o => o.isin === clave)) { delete DB.valores[clave]; delete DB.precios[clave]; delete DB.historial[clave]; } }
+      }
+      guardarDB(); return enviar(res, 200, { ok: true });
+    }
     if (p === "/api/copia" && m === "GET") {
       res.writeHead(200, { "Content-Type": "application/json", "Content-Disposition": "attachment; filename=\"mis_stocks_" + new Date().toISOString().slice(0, 10) + ".json\"" });
       return res.end(JSON.stringify(DB, null, 1));
