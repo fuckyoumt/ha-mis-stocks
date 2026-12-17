@@ -1,5 +1,5 @@
 name: Mis Stocks
-version: "1.0.23"
+version: "1.0.24"
 slug: mis_stocks
 url: https://github.com/fuckyoumt/ha-mis-stocks
 description: Registro de operaciones de bolsa con FIFO, cartera, Renta estimada y avisos

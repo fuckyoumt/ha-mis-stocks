@@ -240,7 +240,7 @@ function pintarResumen() {
     ["Ahorro si vendo lo marcado", '<span class="pos">' + eu(r.ahorroSimulacion) + "</span>", "Marca en Ajustes"],
   ];
   $("#kpis").innerHTML = k.map((x, i) => '<div class="kpi' + (i === 0 ? " main" : "") + '"><div class="l">' + x[0] + '</div><div class="v">' + x[1] + '</div><div class="sub">' + x[2] + "</div></div>").join("");
-  $("#cartera").innerHTML = S.cartera.length ? S.cartera.map(c =>
+  $("#cartera").innerHTML = S.cartera.length ? S.cartera.slice().sort((x, y) => (y.precio ? y.titulos * y.precio : -1) - (x.precio ? x.titulos * x.precio : -1)).map(c =>
     '<details><summary><span><b>' + esc(c.valor) + '</b> ' + (c.simular ? '<span class="chip">simular' + (c.simTitulos > 0 && c.simTitulos < c.titulos ? " " + fq(c.simTitulos) : "") + "</span>" : "") + '<br><span class="sub">' + fq(c.titulos) + " títulos · coste " + eu(c.coste) + "</span>" +
       '<br><span class="sub">Precio medio ' + f2(c.coste / c.titulos) + " €</span></span>" +
     '<span class="der">' + (c.precio ? '<span class="lin"><b>' + f2(c.precio) + " €</b>" + (c.fuente === "auto" && c.moneda && c.moneda !== "EUR" && c.original > 0 ? ' <small class="sub">' + (c.moneda === "USD" ? f2(c.original) + " $" : f2(c.original) + " " + esc(c.moneda)) + "</small>" : "") + "</span>" : '<span class="sub">sin precio</span>') +
