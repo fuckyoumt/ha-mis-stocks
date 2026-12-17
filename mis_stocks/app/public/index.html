@@ -11,6 +11,10 @@
 body{margin:0;font-family:Roboto,system-ui,-apple-system,Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--txt);font-size:15px}
 header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line)}
 header h1{font-size:17px;margin:0;padding:12px 14px 4px;font-weight:500}
+.cab{display:flex;justify-content:space-between;align-items:center;padding-right:10px}
+.refresco{border:1px solid var(--line);background:none;color:var(--txt);border-radius:50%;width:38px;height:38px;font-size:20px;line-height:1;cursor:pointer;margin-top:6px}
+.refresco.girando{animation:gira 1s linear infinite;opacity:.6}
+@keyframes gira{to{transform:rotate(360deg)}}
 nav{display:flex;overflow-x:auto;gap:4px;padding:4px 8px 8px}
 nav button{flex:0 0 auto;border:0;background:none;color:var(--sub);padding:8px 12px;border-radius:18px;font-size:14px}
 nav button.on{background:var(--acc);color:#fff}
@@ -67,7 +71,7 @@ button.sim.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 </head>
 <body>
 <header>
-  <h1>📈 Mis Stocks</h1>
+  <div class="cab"><h1>📈 Mis Stocks</h1><button class="refresco" id="btnRefresco" title="Actualizar precios">↻</button></div>
   <nav id="nav">
     <button data-t="resumen" class="on">Resumen</button>
     <button data-t="nueva">+ Operación</button>
@@ -296,11 +300,15 @@ async function simularAjustes(isin, marcado) {
 async function simular(isin, v) {
   try { await post("simular", {isin, simular: v}); await cargar(); toast(v ? "Incluido en la simulación" : "Quitado de la simulación"); } catch (e) { toast(e.message); }
 }
-$("#btnPrecios").onclick = async () => {
-  toast("Actualizando precios…");
+async function refrescar() {
+  const b = $("#btnRefresco"); if (b.classList.contains("girando")) return;
+  b.classList.add("girando"); toast("Actualizando precios…");
   try { const r = await post("precios", {}); await cargar(); toast(r.errores && r.errores.length ? "Sin precio: " + r.errores.join("; ") : "Precios actualizados"); }
   catch (e) { toast(e.message); }
-};
+  finally { b.classList.remove("girando"); }
+}
+$("#btnPrecios").onclick = refrescar;
+$("#btnRefresco").onclick = refrescar;
 
 // ---- operaciones
 function rellenarListaIsin() {
