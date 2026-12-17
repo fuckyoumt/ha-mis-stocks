@@ -57,6 +57,7 @@ tr.t td{font-weight:600;background:var(--chip)}
 .der{text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:1px;font-size:13px;flex-shrink:0}
 summary>span:first-child{flex:1;min-width:0}
 .der .lin{display:flex;gap:6px;justify-content:flex-end;align-items:baseline;white-space:nowrap}
+.der small{font-size:11px;font-weight:normal}
 .der .et{color:var(--sub);font-size:11px}
 .fv{border-bottom:1px solid var(--line);padding:10px 0}.fv:last-child{border-bottom:0}
 .fvh{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px}
@@ -242,7 +243,7 @@ function pintarResumen() {
   $("#cartera").innerHTML = S.cartera.length ? S.cartera.map(c =>
     '<details><summary><span><b>' + esc(c.valor) + '</b> ' + (c.simular ? '<span class="chip">simular' + (c.simTitulos > 0 && c.simTitulos < c.titulos ? " " + fq(c.simTitulos) : "") + "</span>" : "") + '<br><span class="sub">' + fq(c.titulos) + " títulos · coste " + eu(c.coste) + "</span>" +
       '<br><span class="sub">Precio medio ' + f2(c.coste / c.titulos) + " €</span></span>" +
-    '<span class="der">' + (c.precio ? '<b>' + f2(c.precio) + " €</b>" : '<span class="sub">sin precio</span>') +
+    '<span class="der">' + (c.precio ? '<span class="lin"><b>' + f2(c.precio) + " €</b>" + (c.fuente === "auto" && c.moneda && c.moneda !== "EUR" && c.original > 0 ? ' <small class="sub">' + (c.moneda === "USD" ? f2(c.original) + " $" : f2(c.original) + " " + esc(c.moneda)) + "</small>" : "") + "</span>" : '<span class="sub">sin precio</span>') +
       (c.diaPct !== null && c.diaPct !== undefined ? '<span class="lin"><span class="et">Hoy</span>' + tend(c.diaPct) + "</span>" : "") +
       (c.diaPct !== null && c.diaPct !== undefined ? '<span class="lin"><span class="et">Hoy €</span><b class="' + cls(c.diaEur) + '">' + (c.diaEur > 0 ? "+" : "") + f2(c.diaEur) + " €</b></span>" : "") +
       (c.variacionPct !== null ? '<span class="lin"><span class="et">7d</span>' + tend(c.variacionPct) + "</span>" : "") +

@@ -382,7 +382,7 @@ function construirHojas(e) {
 }
 // ===== SERVIDOR DEL COMPLEMENTO "MIS STOCKS" PARA HOME ASSISTANT =====
 // Sin dependencias externas: http + fs de Node. Datos en /data/db.json (entra en los backups de HA).
-const VERSION = "1.0.22";
+const VERSION = "1.0.23";
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -466,7 +466,7 @@ function precioEfectivo(isin) {
   const v = DB.valores[isin] || {};
   if (Number(v.precioManual) > 0) return { precio: Number(v.precioManual), fuente: "manual" };
   const p = DB.precios[isin];
-  if (p && p.precio > 0) return { precio: p.precio, fuente: "auto", ts: p.ts, simbolo: p.simbolo, anterior: p.anterior || 0, anteriorDia: p.anteriorDia || 0 };
+  if (p && p.precio > 0) return { precio: p.precio, fuente: "auto", ts: p.ts, simbolo: p.simbolo, anterior: p.anterior || 0, anteriorDia: p.anteriorDia || 0, moneda: p.moneda || "", original: p.original || 0 };
   return { precio: 0, fuente: "" };
 }
 function entradas() {
@@ -499,7 +499,7 @@ function calcularTodo() {
     const valorAct = p.precio > 0 ? c.titulos * p.precio : null;
     const ant = p.fuente === "auto" && p.anterior > 0 ? p.anterior : 0;
     const antDia = p.fuente === "auto" && p.anteriorDia > 0 ? p.anteriorDia : 0;
-    return Object.assign(c, { precio: p.precio || null, fuente: p.fuente, ts: p.ts || null, simbolo: v.simbolo || "",
+    return Object.assign(c, { precio: p.precio || null, fuente: p.fuente, moneda: p.moneda || "", original: p.original || 0, ts: p.ts || null, simbolo: v.simbolo || "",
       variacionPct: ant ? (p.precio / ant - 1) * 100 : null, variacionEur: ant ? c.titulos * (p.precio - ant) : null,
       diaPct: antDia ? (p.precio / antDia - 1) * 100 : null, diaEur: antDia ? c.titulos * (p.precio - antDia) : null,
       valorActual: valorAct, latente: valorAct === null ? null : valorAct - 1 - c.coste, simular: Number(v.simular || 0),
