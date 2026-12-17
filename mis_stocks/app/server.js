@@ -382,7 +382,7 @@ function construirHojas(e) {
 }
 // ===== SERVIDOR DEL COMPLEMENTO "MIS STOCKS" PARA HOME ASSISTANT =====
 // Sin dependencias externas: http + fs de Node. Datos en /data/db.json (entra en los backups de HA).
-const VERSION = "1.0.21";
+const VERSION = "1.0.22";
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -417,7 +417,7 @@ function leerOpciones() {
     avisos: o.avisos !== false,
     subidaPct: Number(o.alerta_subida_pct === undefined ? 4 : o.alerta_subida_pct) || 0,
     bajadaPct: Number(o.alerta_bajada_pct || 0) || 0,
-    ventanaMin: Math.max(5, Number(o.ventana_minutos || 60)),
+    ventanaMin: Math.max(5, Number(o.ventana_minutos || 30)),
     silencioDesde: /^\d{1,2}:\d{2}$/.test(o.silencio_desde || "") ? o.silencio_desde : "23:30",
     silencioHasta: /^\d{1,2}:\d{2}$/.test(o.silencio_hasta || "") ? o.silencio_hasta : "07:30",
   };
@@ -616,13 +616,15 @@ async function revisarAvisos(calc) {
     const actual = h[h.length - 1][1];
     const min = Math.min(...h.map(x => x[1])), max = Math.max(...h.map(x => x[1]));
     const sube = (actual / min - 1) * 100, baja = (actual / max - 1) * 100;
-    if (OPC.subidaPct > 0 && sube >= OPC.subidaPct && !yaAvisado("sube:" + c.isin + ":" + hoy)) {
-      marcarAvisado("sube:" + c.isin + ":" + hoy);
+    // Puede avisar varias veces al día: tras un aviso, espera una ventana completa antes del siguiente del mismo valor
+    const reciente = (k) => DB.avisos[k] && Date.now() - Date.parse(DB.avisos[k]) < OPC.ventanaMin * 60000;
+    if (OPC.subidaPct > 0 && sube >= OPC.subidaPct && !reciente("sube:" + c.isin)) {
+      marcarAvisado("sube:" + c.isin);
       await notificar("Mis Stocks: " + c.valor + " sube " + sube.toFixed(1) + " %",
         c.valor + " ha subido un " + sube.toFixed(1) + " % en menos de " + OPC.ventanaMin + " min (de " + min.toFixed(2) + " € a " + actual.toFixed(2) + " €). Latente: " + eur(c.latente || 0) + ".");
     }
-    if (OPC.bajadaPct > 0 && -baja >= OPC.bajadaPct && !yaAvisado("baja:" + c.isin + ":" + hoy)) {
-      marcarAvisado("baja:" + c.isin + ":" + hoy);
+    if (OPC.bajadaPct > 0 && -baja >= OPC.bajadaPct && !reciente("baja:" + c.isin)) {
+      marcarAvisado("baja:" + c.isin);
       await notificar("Mis Stocks: " + c.valor + " baja " + (-baja).toFixed(1) + " %",
         c.valor + " ha bajado un " + (-baja).toFixed(1) + " % en menos de " + OPC.ventanaMin + " min (de " + max.toFixed(2) + " € a " + actual.toFixed(2) + " €).");
     }
