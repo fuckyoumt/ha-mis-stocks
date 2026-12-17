@@ -24,6 +24,8 @@ body{margin:0;font-family:Roboto,system-ui,-apple-system,Segoe UI,Arial,sans-ser
 header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line)}
 header h1{font-size:17px;margin:0;padding:12px 14px 4px;font-weight:500}
 .cab{display:flex;justify-content:space-between;align-items:center;padding-right:10px}
+.dcha{display:flex;align-items:center;gap:8px}
+.lect{font-size:11px;color:var(--sub);text-align:right;line-height:1.25;margin-top:6px}
 .refresco{border:1px solid var(--line);background:none;color:var(--txt);border-radius:50%;width:38px;height:38px;font-size:20px;line-height:1;cursor:pointer;margin-top:6px}
 .refresco.girando{animation:gira 1s linear infinite;opacity:.6}
 @keyframes gira{to{transform:rotate(360deg)}}
@@ -88,7 +90,7 @@ button.sim.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 </head>
 <body>
 <header>
-  <div class="cab"><h1>📈 Mis Stocks</h1><button class="refresco" id="btnRefresco" title="Actualizar precios">↻</button></div>
+  <div class="cab"><h1>📈 Mis Stocks</h1><span class="dcha"><span class="lect" id="lecturaPrecios"></span><button class="refresco" id="btnRefresco" title="Actualizar precios">↻</button></span></div>
   <nav id="nav">
     <button data-t="resumen" class="on">Resumen</button>
     <button data-t="nueva">+ Operación</button>
@@ -108,7 +110,6 @@ button.sim.on{background:var(--acc);color:#fff;border-color:var(--acc)}
       <div id="cartera"></div>
     </div>
     <div class="card"><h2>Resultados <span id="anioR"></span></h2><div id="fiscalRes"></div></div>
-    <p class="sub" id="lecturaPrecios" style="text-align:center;margin:4px 0 16px"></p>
   </section>
 
   <!-- NUEVA OPERACIÓN -->
@@ -256,6 +257,7 @@ function mostrar(t) {
   tab = t;
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
   document.querySelectorAll("main > section").forEach(s => s.classList.toggle("hide", s.id !== "t-" + t));
+  $("#lecturaPrecios").classList.toggle("hide", t !== "resumen");
   if (t === "informes") cargarHoja();
   window.scrollTo(0, 0);
 }
@@ -294,7 +296,8 @@ function pintarResumen() {
     c.lotes.map(l => "<tr><td>" + fd(l.fecha) + '</td><td class="n">' + fq(l.titulos) + '</td><td class="n">' + f2(l.precioCompra) + '</td><td class="n">' + f2(l.coste) + "</td></tr>").join("") + "</table><br></details>").join("")
     : '<p class="sub">No tienes posiciones abiertas.</p>';
   const tss = S.cartera.filter(c => c.fuente === "auto" && c.ts).map(c => Date.parse(c.ts));
-  $("#lecturaPrecios").textContent = tss.length ? "Última lectura de precios (Yahoo): " + new Date(Math.max(...tss)).toLocaleString("es-ES", {day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit"}) : "Sin precios de Yahoo todavía";
+  const ul = tss.length ? new Date(Math.max(...tss)) : null;
+  $("#lecturaPrecios").innerHTML = ul ? "Última lectura<br>" + ul.toLocaleString("es-ES", {day: "2-digit", month: "2-digit"}) + " " + ul.toLocaleTimeString("es-ES", {hour: "2-digit", minute: "2-digit"}) : "Sin precios<br>todavía";
   const p = r.pendientesFinal.length ? r.pendientesFinal.map(x => x.anioOrigen + ": " + eu(x.importe)).join(", ") : "ninguna";
   $("#fiscalRes").innerHTML = '<div class="row"><span>Ganancias por ventas</span><b class="' + cls(r.gananciaAnio) + '">' + eu(r.gananciaAnio) + "</b></div>" +
     '<div class="row"><span>Rendimientos (intereses, dividendos, saveback)</span><b>' + eu(r.rendimientos) + "</b></div>";
