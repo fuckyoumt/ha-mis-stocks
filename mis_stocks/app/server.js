@@ -382,7 +382,7 @@ function construirHojas(e) {
 }
 // ===== SERVIDOR DEL COMPLEMENTO "MIS STOCKS" PARA HOME ASSISTANT =====
 // Sin dependencias externas: http + fs de Node. Datos en /data/db.json (entra en los backups de HA).
-const VERSION = "1.0.28";
+const VERSION = "1.0.29";
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -569,7 +569,9 @@ async function haPost(ruta, cuerpo) {
 async function notificar(titulo, mensaje) {
   log("AVISO:", titulo, "-", mensaje);
   if (!OPC.avisos) return;
-  if (OPC.notify_service) await haPost("services/notify/" + OPC.notify_service, { title: titulo, message: mensaje });
+  // En la app de Android, "channel" crea un canal propio de notificación al que se le puede poner un sonido distinto
+  if (OPC.notify_service) await haPost("services/notify/" + OPC.notify_service, { title: titulo, message: mensaje,
+    data: { channel: "Mis Stocks", importance: "high", notification_icon: "mdi:chart-line", tag: "mis_stocks_" + Date.now() } });
   else await haPost("services/persistent_notification/create", { title: titulo, message: mensaje });
 }
 function sensor(id, estado, nombre, extra) {
