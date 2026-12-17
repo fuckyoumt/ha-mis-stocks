@@ -382,7 +382,7 @@ function construirHojas(e) {
 }
 // ===== SERVIDOR DEL COMPLEMENTO "MIS STOCKS" PARA HOME ASSISTANT =====
 // Sin dependencias externas: http + fs de Node. Datos en /data/db.json (entra en los backups de HA).
-const VERSION = "1.0.29";
+const VERSION = "1.0.30";
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -566,12 +566,12 @@ async function haPost(ruta, cuerpo) {
     return r.ok;
   } catch (e) { log("HA error", ruta, e.message); return false; }
 }
-async function notificar(titulo, mensaje) {
+async function notificar(titulo, mensaje, canal) {
   log("AVISO:", titulo, "-", mensaje);
   if (!OPC.avisos) return;
   // En la app de Android, "channel" crea un canal propio de notificación al que se le puede poner un sonido distinto
   if (OPC.notify_service) await haPost("services/notify/" + OPC.notify_service, { title: titulo, message: mensaje,
-    data: { channel: "Mis Stocks", importance: "high", notification_icon: "mdi:chart-line", tag: "mis_stocks_" + Date.now() } });
+    data: { channel: canal || "Mis Stocks", importance: "high", notification_icon: "mdi:chart-line", tag: "mis_stocks_" + Date.now() } });
   else await haPost("services/persistent_notification/create", { title: titulo, message: mensaje });
 }
 function sensor(id, estado, nombre, extra) {
@@ -615,11 +615,11 @@ async function revisarAvisos(calc) {
     if (!c.precio) continue;
     if (c.alertaMin && c.precio <= c.alertaMin && !yaAvisado("min:" + c.isin + ":" + hoy)) {
       marcarAvisado("min:" + c.isin + ":" + hoy);
-      await notificar("Mis Stocks: " + c.valor, c.valor + " está a " + c.precio.toFixed(4) + " €, por debajo de tu alerta (" + c.alertaMin + " €).");
+      await notificar("Mis Stocks: " + c.valor, c.valor + " está a " + c.precio.toFixed(4) + " €, por debajo de tu alerta (" + c.alertaMin + " €).", "Mis Stocks · Umbrales");
     }
     if (c.alertaMax && c.precio >= c.alertaMax && !yaAvisado("max:" + c.isin + ":" + hoy)) {
       marcarAvisado("max:" + c.isin + ":" + hoy);
-      await notificar("Mis Stocks: " + c.valor, c.valor + " está a " + c.precio.toFixed(4) + " €, por encima de tu alerta (" + c.alertaMax + " €).");
+      await notificar("Mis Stocks: " + c.valor, c.valor + " está a " + c.precio.toFixed(4) + " €, por encima de tu alerta (" + c.alertaMax + " €).", "Mis Stocks · Umbrales");
     }
   }
   // subidas / bajadas bruscas dentro de la ventana (no se envían en horario de silencio)
@@ -635,12 +635,12 @@ async function revisarAvisos(calc) {
     if (OPC.subidaPct > 0 && sube >= OPC.subidaPct && !reciente("sube:" + c.isin)) {
       marcarAvisado("sube:" + c.isin);
       await notificar("Mis Stocks: " + c.valor + " sube " + sube.toFixed(1) + " %",
-        c.valor + " ha subido un " + sube.toFixed(1) + " % en menos de " + OPC.ventanaMin + " min (de " + min.toFixed(2) + " € a " + actual.toFixed(2) + " €)." + (c.latente !== null && c.latente !== undefined ? " Latente: " + eur(c.latente) + "." : ""));
+        c.valor + " ha subido un " + sube.toFixed(1) + " % en menos de " + OPC.ventanaMin + " min (de " + min.toFixed(2) + " € a " + actual.toFixed(2) + " €)." + (c.latente !== null && c.latente !== undefined ? " Latente: " + eur(c.latente) + "." : ""), "Mis Stocks · Subidas y bajadas");
     }
     if (OPC.bajadaPct > 0 && -baja >= OPC.bajadaPct && !reciente("baja:" + c.isin)) {
       marcarAvisado("baja:" + c.isin);
       await notificar("Mis Stocks: " + c.valor + " baja " + (-baja).toFixed(1) + " %",
-        c.valor + " ha bajado un " + (-baja).toFixed(1) + " % en menos de " + OPC.ventanaMin + " min (de " + max.toFixed(2) + " € a " + actual.toFixed(2) + " €).");
+        c.valor + " ha bajado un " + (-baja).toFixed(1) + " % en menos de " + OPC.ventanaMin + " min (de " + max.toFixed(2) + " € a " + actual.toFixed(2) + " €).", "Mis Stocks · Subidas y bajadas");
     }
   }
   // recordatorio de diciembre: minusvalías latentes
