@@ -177,6 +177,7 @@ button.sim.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 
   <!-- RENTA -->
   <section id="t-renta" class="hide">
+    <div class="kpis" id="kpisRenta" style="margin-bottom:12px"></div>
     <div class="card"><h2>Renta <span id="anioR2"></span> (estimación)</h2><div id="fiscal"></div></div>
     <div class="card"><h2>Valores en cartera: precio y simulación</h2>
       <p class="sub">El precio se busca solo en Yahoo por el ISIN. Si pones precio manual, manda sobre el automático. "Simular" se guarda al momento.</p>
@@ -272,9 +273,12 @@ function pintarResumen() {
     ["Valor cartera", eu(r.valorCartera), (r.hoyPct !== null && r.hoyPct !== undefined ? '<div class="tend">Hoy ' + tend(r.hoyPct, r.hoyEur) + "</div>" : "") + (r.variacionDiaPct !== null ? '<div class="tend sem">Semana ' + tend(r.variacionDiaPct, r.variacionDiaEur) + "</div>" : "") + (r.sinPrecio.length ? "Sin precio: " + r.sinPrecio.join(", ") : "Coste " + eu(r.costeCartera))],
     ["Plusvalía latente", '<span class="' + cls(r.latente) + '">' + eu(r.latente) + "</span>", "Minusvalías: " + eu(r.latenteNegativo)],
     ["Ganancia ventas " + r.anio, '<span class="' + cls(r.gananciaAnio) + '">' + eu(r.gananciaAnio) + "</span>", ""],
-    ["Cuota IRPF ahorro", eu(r.cuota), "Base " + eu(r.base)],
-    ["Ahorro si vendo lo marcado", '<span class="pos">' + eu(r.ahorroSimulacion) + "</span>", "Marca en Renta"],
   ];
+  const kr = [
+    ["Cuota IRPF ahorro", eu(r.cuota), "Base " + eu(r.base)],
+    ["Ahorro si vendo lo marcado", '<span class="pos">' + eu(r.ahorroSimulacion) + "</span>", "Marca abajo en Simular"],
+  ];
+  $("#kpisRenta").innerHTML = kr.map(x => '<div class="kpi"><div class="l">' + x[0] + '</div><div class="v">' + x[1] + '</div><div class="sub">' + x[2] + "</div></div>").join("");
   $("#kpis").innerHTML = k.map((x, i) => '<div class="kpi' + (i === 0 ? " main" : "") + '"><div class="l">' + x[0] + '</div><div class="v">' + x[1] + '</div><div class="sub">' + x[2] + "</div></div>").join("");
   $("#cartera").innerHTML = S.cartera.length ? S.cartera.slice().sort((x, y) => (y.precio ? y.titulos * y.precio : -1) - (x.precio ? x.titulos * x.precio : -1)).map(c =>
     '<details><summary><span><b>' + esc(c.valor) + '</b> ' + (c.simular ? '<span class="chip">simular' + (c.simTitulos > 0 && c.simTitulos < c.titulos ? " " + fq(c.simTitulos) : "") + "</span>" : "") + '<br><span class="sub">' + fq(c.titulos) + " títulos · coste " + eu(c.coste) + "</span>" +
