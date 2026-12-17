@@ -382,7 +382,7 @@ function construirHojas(e) {
 }
 // ===== SERVIDOR DEL COMPLEMENTO "MIS STOCKS" PARA HOME ASSISTANT =====
 // Sin dependencias externas: http + fs de Node. Datos en /data/db.json (entra en los backups de HA).
-const VERSION = "1.0.33";
+const VERSION = "1.0.34";
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -739,6 +739,29 @@ async function buscarSimbolo(isin) {
   const ee = ["NMS", "NYQ", "NGM", "NCM", "ASE", "PCX", "BTS"];
   return (q.find(x => ee.includes(x.exchange)) || q.find(x => !x.symbol.includes(".")) || q[0]).symbol;
 }
+// Búsqueda por nombre o ISIN en Yahoo (da símbolo; ISIN solo si se buscó por ISIN)
+async function buscarYahoo(q, esIsin) {
+  const r = await fetch("https://query2.finance.yahoo.com/v1/finance/search?q=" + encodeURIComponent(q) + "&quotesCount=8&newsCount=0", { headers: { "User-Agent": "Mozilla/5.0 (HomeAssistant MisStocks)" }, signal: AbortSignal.timeout(10000) });
+  if (!r.ok) throw new Error("Yahoo: HTTP " + r.status);
+  const j = await r.json();
+  return (j.quotes || []).filter(x => x.symbol && ["EQUITY", "ETF", "MUTUALFUND", "INDEX", "CRYPTOCURRENCY"].includes(x.quoteType))
+    .map(x => ({ simbolo: x.symbol, nombre: x.longname || x.shortname || x.symbol, bolsa: x.exchDisp || x.exchange || "", isin: esIsin ? q.toUpperCase() : "" }));
+}
+// Búsqueda por nombre o ISIN en onvista.de (da nombre e ISIN de acciones, ETF, fondos y bonos)
+async function buscarOnvista(q) {
+  const r = await fetch("https://api.onvista.de/api/v1/instruments/search/facet?perType=8&searchValue=" + encodeURIComponent(q), { headers: { "User-Agent": "Mozilla/5.0 (HomeAssistant MisStocks)", "Accept": "application/json" }, signal: AbortSignal.timeout(10000) });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  const j = await r.json();
+  const tipos = { STOCK: "Acción", ETF: "ETF", FUND: "Fondo", BOND: "Bono", ETC: "ETC" };
+  const out = [], vistos = new Set();
+  for (const f of j.facets || []) for (const x of f.results || []) {
+    const isin = String(x.isin || "").toUpperCase();
+    if (!/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(isin) || !tipos[x.entityType] || vistos.has(isin)) continue;
+    vistos.add(isin);
+    out.push({ simbolo: "", nombre: x.name || isin, bolsa: tipos[x.entityType], isin, sym: String(x.symbol || "").toUpperCase() });
+  }
+  return out.slice(0, 10);
+}
 async function completarSimbolos(isins) {
   let cambios = false;
   for (const isin of isins) {
@@ -1060,12 +1083,18 @@ const servidor = http.createServer(async (req, res) => {
     if (p === "/api/buscar" && m === "GET") {
       const q = String(url.searchParams.get("q") || "").trim();
       if (q.length < 2) return enviar(res, 200, { resultados: [] });
-      const r = await fetch("https://query2.finance.yahoo.com/v1/finance/search?q=" + encodeURIComponent(q) + "&quotesCount=8&newsCount=0", { headers: { "User-Agent": "Mozilla/5.0 (HomeAssistant MisStocks)" } });
-      if (!r.ok) throw new Error("Yahoo: HTTP " + r.status);
-      const j = await r.json();
       const esIsin = /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(q.toUpperCase());
-      const resultados = (j.quotes || []).filter(x => x.symbol && ["EQUITY", "ETF", "MUTUALFUND", "INDEX", "CRYPTOCURRENCY"].includes(x.quoteType))
-        .map(x => ({ simbolo: x.symbol, nombre: x.longname || x.shortname || x.symbol, bolsa: x.exchDisp || x.exchange || "", isin: esIsin ? q.toUpperCase() : "" }));
+      const [ry, ro] = await Promise.allSettled([buscarYahoo(q, esIsin), buscarOnvista(q)]);
+      const yahoo = ry.status === "fulfilled" ? ry.value : [];
+      const onv = ro.status === "fulfilled" ? ro.value : [];
+      if (ro.status === "rejected") log("onvista:", ro.reason && ro.reason.message);
+      if (ry.status === "rejected") log("yahoo buscar:", ry.reason && ry.reason.message);
+      if (ry.status === "rejected" && ro.status === "rejected") throw new Error("No se pudo buscar: " + ry.reason.message);
+      // completa el ISIN de los de Yahoo cuando onvista trae el mismo símbolo
+      for (const y of yahoo) if (!y.isin) { const o = onv.find(x => x.sym && x.sym === y.simbolo.split(".")[0].toUpperCase()); if (o) { y.isin = o.isin; if (!o.simbolo && !y.simbolo.includes(".")) o.simbolo = y.simbolo; } }
+      // primero los que tienen ISIN (onvista), luego los de Yahoo con ISIN no repetido, al final los de Yahoo sin ISIN
+      const vistos = new Set(onv.map(x => x.isin));
+      const resultados = onv.concat(yahoo.filter(y => y.isin && !vistos.has(y.isin) && vistos.add(y.isin)), vistos.size ? [] : yahoo.filter(y => !y.isin));
       return enviar(res, 200, { resultados });
     }
     if (p === "/api/alerta" && m === "POST") {

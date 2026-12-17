@@ -394,7 +394,7 @@ function listaLocal() {
 function pintarResValor(extra) {
   const l = window._resV || [];
   $("#resValor").innerHTML = l.map((x, i) => '<button class="b2" type="button" onclick="elegirResValor(' + i + ')"><b>' + esc(x.nombre) + '</b> <span class="chip">' + x.tipo + '</span><br><span class="sub">' +
-      esc(x.isin || x.simbolo) + (x.bolsa ? " · " + esc(x.bolsa) : "") + "</span></button>").join("") + (extra || "") +
+      esc([x.isin || x.simbolo, x.bolsa].filter(Boolean).join(" · ")) + (x.isin ? "" : " · sin ISIN") + "</span></button>").join("") + (extra || "") +
     '<button class="b2" type="button" onclick="valorManual(\'\')">+ Valor nuevo: escribir ISIN y nombre</button>';
 }
 function filtrarValor() {
@@ -650,7 +650,7 @@ async function buscarAlerta() {
   try {
     const r = await api("buscar?q=" + encodeURIComponent(q));
     window._resA = r.resultados;
-    $("#resAlerta").innerHTML = r.resultados.length ? r.resultados.map((x, i) => '<button class="b2" onclick="elegirBusqueda(' + i + ')"><b>' + esc(x.nombre) + '</b> <span class="sub">' + esc(x.simbolo) + (x.bolsa ? " · " + esc(x.bolsa) : "") + "</span></button>").join("") : '<p class="sub">No encuentro nada con eso.</p>';
+    $("#resAlerta").innerHTML = r.resultados.length ? r.resultados.map((x, i) => '<button class="b2" onclick="elegirBusqueda(' + i + ')"><b>' + esc(x.nombre) + '</b><br><span class="sub">' + esc([x.isin, x.simbolo, x.bolsa].filter(Boolean).join(" · ")) + "</span></button>").join("") : '<p class="sub">No encuentro nada con eso.</p>';
   } catch (e) { $("#resAlerta").innerHTML = ""; toast(e.message); }
 }
 async function elegirBusqueda(i) {
