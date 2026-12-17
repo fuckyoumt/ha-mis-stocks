@@ -206,6 +206,7 @@ button.sim.on{background:var(--acc);color:#fff;border-color:var(--acc)}
         <div class="res" id="resAlerta"></div>
       </div>
       <p class="sub" id="infoHA" style="margin-top:10px"></p>
+      <div class="bar"><button class="b2" id="btnProbar">🔔 Enviar avisos de prueba</button></div>
     </div>
     <div class="card"><h2>Apariencia</h2>
       <label>Tema</label>
@@ -591,6 +592,7 @@ async function elegirBusqueda(i) {
   try { await post("alerta", {isin: x.isin, simbolo: x.simbolo, nombre: x.nombre}); $("#buscaAlertaBox").classList.add("hide"); await cargar(); toast(x.nombre + " añadido: pon el precio mínimo y/o máximo"); } catch (e) { toast(e.message); }
 }
 $("#btnBuscaAlerta").onclick = buscarAlerta;
+$("#btnProbar").onclick = async () => { try { await post("probar", {}); toast("Enviados 3 avisos de prueba al móvil"); } catch (e) { toast(e.message); } };
 $("#buscaAlerta").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); buscarAlerta(); } });
 $("#tema").value = TEMA;
 $("#tema").onchange = e => { TEMA = e.target.value; try { localStorage.setItem("misStocksTema", TEMA); } catch (err) {} aplicarTema(TEMA); };

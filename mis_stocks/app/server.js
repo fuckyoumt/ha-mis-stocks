@@ -382,7 +382,7 @@ function construirHojas(e) {
 }
 // ===== SERVIDOR DEL COMPLEMENTO "MIS STOCKS" PARA HOME ASSISTANT =====
 // Sin dependencias externas: http + fs de Node. Datos en /data/db.json (entra en los backups de HA).
-const VERSION = "1.0.30";
+const VERSION = "1.0.31";
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -933,6 +933,13 @@ const servidor = http.createServer(async (req, res) => {
       return enviar(res, 200, { ok: true });
     }
     if (p === "/api/precios" && m === "POST") return enviar(res, 200, await actualizarPrecios());
+    if (p === "/api/probar" && m === "POST") {
+      if (!OPC.notify_service) throw new Error("Falta notify_service en la Configuración del complemento");
+      await notificar("Mis Stocks: prueba subidas", "Así sonará el aviso de subida o bajada brusca.", "Mis Stocks · Subidas y bajadas");
+      await notificar("Mis Stocks: prueba umbrales", "Así sonará el aviso de precio mínimo o máximo.", "Mis Stocks · Umbrales");
+      await notificar("Mis Stocks: prueba", "Así sonarán el resto de avisos (regla de 2 meses, cierre fiscal).", "Mis Stocks");
+      return enviar(res, 200, { ok: true });
+    }
     if (p === "/api/buscar" && m === "GET") {
       const q = String(url.searchParams.get("q") || "").trim();
       if (q.length < 2) return enviar(res, 200, { resultados: [] });
