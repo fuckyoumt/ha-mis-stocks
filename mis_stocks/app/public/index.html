@@ -177,12 +177,12 @@ button.sim.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 
   <!-- RENTA -->
   <section id="t-renta" class="hide">
-    <div class="kpis" id="kpisRenta" style="margin-bottom:12px"></div>
     <div class="card"><h2>Renta <span id="anioR2"></span> (estimación)</h2><div id="fiscal"></div></div>
     <div class="card"><h2>Valores en cartera: precio y simulación</h2>
       <p class="sub">El precio se busca solo en Yahoo por el ISIN. Si pones precio manual, manda sobre el automático. "Simular" se guarda al momento.</p>
       <div id="tablaValores"></div>
     </div>
+    <div class="kpis" id="kpisRenta" style="margin-bottom:12px"></div>
     <div class="card"><h2>Compensación de pérdidas</h2>
       <div class="g" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
         <div><label>Año de partida</label><input id="anioPartida" inputmode="numeric"></div><div></div>
@@ -276,7 +276,7 @@ function pintarResumen() {
   ];
   const kr = [
     ["Cuota IRPF ahorro", eu(r.cuota), "Base " + eu(r.base)],
-    ["Ahorro si vendo lo marcado", '<span class="pos">' + eu(r.ahorroSimulacion) + "</span>", "Marca abajo en Simular"],
+    ["Ahorro si vendo lo marcado", '<span class="pos">' + eu(r.ahorroSimulacion) + "</span>", "Marca arriba en Simular"],
   ];
   $("#kpisRenta").innerHTML = kr.map(x => '<div class="kpi"><div class="l">' + x[0] + '</div><div class="v">' + x[1] + '</div><div class="sub">' + x[2] + "</div></div>").join("");
   $("#kpis").innerHTML = k.map((x, i) => '<div class="kpi' + (i === 0 ? " main" : "") + '"><div class="l">' + x[0] + '</div><div class="v">' + x[1] + '</div><div class="sub">' + x[2] + "</div></div>").join("");
