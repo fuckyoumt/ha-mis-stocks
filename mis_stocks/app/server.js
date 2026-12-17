@@ -382,7 +382,7 @@ function construirHojas(e) {
 }
 // ===== SERVIDOR DEL COMPLEMENTO "MIS STOCKS" PARA HOME ASSISTANT =====
 // Sin dependencias externas: http + fs de Node. Datos en /data/db.json (entra en los backups de HA).
-const VERSION = "1.0.31";
+const VERSION = "1.0.32";
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -845,6 +845,108 @@ function leerCuerpo(req) {
     req.on("end", () => { try { ok(d ? JSON.parse(d) : {}); } catch (e) { ko(new Error("JSON no válido")); } });
   });
 }
+
+// ---------- Excel (xlsx) sin dependencias ----------
+const zlib = require("zlib");
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b) { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+function zip(ficheros) {
+  const partes = [], central = []; let off = 0;
+  for (const [nombre, texto] of ficheros) {
+    const datos = Buffer.from(texto, "utf8"), comp = zlib.deflateRawSync(datos), nb = Buffer.from(nombre, "utf8"), crc = crc32(datos);
+    const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(0x0800, 6); h.writeUInt16LE(8, 8);
+    h.writeUInt16LE(0, 10); h.writeUInt16LE(0x21, 12); h.writeUInt32LE(crc, 14); h.writeUInt32LE(comp.length, 18); h.writeUInt32LE(datos.length, 22); h.writeUInt16LE(nb.length, 26); h.writeUInt16LE(0, 28);
+    partes.push(h, nb, comp);
+    const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(0x0800, 8); c.writeUInt16LE(8, 10);
+    c.writeUInt16LE(0, 12); c.writeUInt16LE(0x21, 14); c.writeUInt32LE(crc, 16); c.writeUInt32LE(comp.length, 20); c.writeUInt32LE(datos.length, 24); c.writeUInt16LE(nb.length, 28);
+    c.writeUInt32LE(off, 42); central.push(c, nb);
+    off += 30 + nb.length + comp.length;
+  }
+  const cen = Buffer.concat(central), fin = Buffer.alloc(22);
+  fin.writeUInt32LE(0x06054b50, 0); fin.writeUInt16LE(ficheros.length, 8); fin.writeUInt16LE(ficheros.length, 10); fin.writeUInt32LE(cen.length, 12); fin.writeUInt32LE(off, 16);
+  return Buffer.concat(partes.concat([cen, fin]));
+}
+const xe = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
+function colL(i) { let s = ""; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; }
+// estilos: 0 normal, 1 cabecera, 2 fecha, 3 euros, 4 cantidad, 5 euros negrita, 6 texto negrita; +7 / +14 = mismos con fondo de banda A / B
+const XL_FMT = { txt: 0, cab: 1, fec: 2, eur: 3, num: 4, eurB: 5, txtB: 6 };
+function hojaXml(h) {
+  const filas = h.filas.map((f, r) => '<row r="' + (r + 1) + '">' + f.map((c, i) => {
+    if (c === null || c === undefined || c === "") return "";
+    const ref = colL(i) + (r + 1);
+    let st = r === 0 && h.cabecera !== false ? XL_FMT.cab : XL_FMT[(h.estilos && h.estilos[r] && h.estilos[r][i]) || h.formatos[i] || "txt"];
+    if (r > 0 && h.bandas && h.bandas[r]) st += h.bandas[r] * 7;
+    if (c instanceof Date) c = (Date.UTC(c.getFullYear(), c.getMonth(), c.getDate()) / 86400000) + 25569;
+    if (typeof c === "number" && isFinite(c)) return '<c r="' + ref + '" s="' + st + '"><v>' + Math.round(c * 1e8) / 1e8 + "</v></c>";
+    return '<c r="' + ref + '" s="' + st + '" t="inlineStr"><is><t xml:space="preserve">' + xe(c) + "</t></is></c>";
+  }).join("") + "</row>").join("");
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    (h.cabecera !== false ? '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' : "") +
+    "<cols>" + h.anchos.map((w, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>').join("") + "</cols>" +
+    "<sheetData>" + filas + "</sheetData></worksheet>";
+}
+function libroXlsx(hojas) {
+  const fuente = '<font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font>';
+  const fills = '<fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FF1F4E78"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8F1FA"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF4E0"/></patternFill></fill>';
+  const base = [[0, 0, 0], [0, 2, 2], [164, 0, 0], [165, 0, 0], [166, 0, 0], [165, 1, 0], [0, 1, 0]]; // [numFmt, font, fill]
+  const xfs = [];
+  for (const banda of [0, 3, 4]) for (const [nf, fo, fi] of base) xfs.push('<xf numFmtId="' + nf + '" fontId="' + fo + '" fillId="' + (fi || banda) + '" borderId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>');
+  const estilos = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    '<numFmts count="3"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/><numFmt numFmtId="165" formatCode="#,##0.00\\ &quot;€&quot;;[Red]\\-#,##0.00\\ &quot;€&quot;"/><numFmt numFmtId="166" formatCode="#,##0.######"/></numFmts>' +
+    '<fonts count="3">' + fuente + '</fonts><fills count="5">' + fills + '</fills><borders count="1"><border/></borders>' +
+    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="' + xfs.length + '">' + xfs.join("") + '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+  const f = [
+    ["[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+      hojas.map((h, i) => '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join("") + "</Types>"],
+    ["_rels/.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+    ["xl/workbook.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' +
+      hojas.map((h, i) => '<sheet name="' + xe(h.nombre.slice(0, 31)) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join("") + "</sheets></workbook>"],
+    ["xl/_rels/workbook.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      hojas.map((h, i) => '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join("") +
+      '<Relationship Id="rId' + (hojas.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
+    ["xl/styles.xml", estilos],
+  ];
+  hojas.forEach((h, i) => f.push(["xl/worksheets/sheet" + (i + 1) + ".xml", hojaXml(h)]));
+  return zip(f);
+}
+function excelMisStocks() {
+  const calc = calcularTodo(), e = entradas(), res = calcularFIFO(e.ops);
+  const vent = {}; for (const v of res.ventas) vent[v.op.fila] = v;
+  const fecha = iso => new Date(iso + "T00:00:00");
+  const r2 = x => Math.round(x * 100) / 100;
+  // RV: como la hoja original, agrupada por valor y por fecha
+  const ops = DB.ops.slice().sort((a, b) => a.valor.localeCompare(b.valor) || a.fecha.localeCompare(b.fecha) || a.id - b.id);
+  const rv = { nombre: "RV", filas: [["Nombre", "ISIN", "Transacción", "Fecha", "Cantidad", "Precio", "Total ingresado", "Comisiones", "Otros gastos", "Origen", "Resultado", "Valor transmisión", "Valor adquisición", "Nota"]],
+    formatos: ["txt", "txt", "txt", "fec", "num", "eur", "eur", "eur", "eur", "txt", "eurB", "eur", "eur", "txt"], anchos: [24, 15, 11, 11, 12, 11, 14, 11, 11, 10, 13, 16, 16, 30], bandas: [0] };
+  let banda = 1, ant = null;
+  for (const o of ops) {
+    if (ant !== null && o.isin !== ant) banda = banda === 1 ? 2 : 1; ant = o.isin;
+    const tot = o.cantidad * o.precio, v = vent[o.id];
+    rv.filas.push([o.valor, o.isin, o.tipo, fecha(o.fecha), o.cantidad, o.precio, r2(tot), o.comision || 0, o.otros || 0, o.origen || "Manual",
+      v ? r2(v.resultado) : "", v ? r2(v.transmision) : "", v ? r2(v.adquisicion) : (o.tipo === "C" ? r2(tot + (o.comision || 0) + (o.otros || 0)) : ""), o.nota || ""]);
+    rv.bandas.push(banda);
+  }
+  // Rendimientos
+  const rd = { nombre: "Rendimientos", filas: [["Fecha", "Tipo", "Valor / origen", "Bruto", "Retención", "Neto", "Nota"]], formatos: ["fec", "txt", "txt", "eur", "eur", "eur", "txt"], anchos: [11, 12, 26, 12, 12, 12, 30] };
+  for (const r of DB.rend.slice().sort((a, b) => a.fecha.localeCompare(b.fecha))) rd.filas.push([fecha(r.fecha), r.tipo, r.valor || "", Number(r.bruto), Number(r.retencion || 0), r2(Number(r.bruto) - Number(r.retencion || 0)), r.nota || ""]);
+  // Cartera
+  const ca = { nombre: "Cartera", filas: [["Valor", "ISIN", "Títulos", "Coste", "Precio medio", "Precio actual", "Valor actual", "Desde compra"]], formatos: ["txt", "txt", "num", "eur", "eur", "eur", "eur", "eurB"], anchos: [24, 15, 12, 13, 13, 13, 14, 14] };
+  for (const c of calc.cartera.slice().sort((a, b) => (b.valorActual || 0) - (a.valorActual || 0))) ca.filas.push([c.valor, c.isin, c.titulos, r2(c.coste), r2(c.coste / c.titulos), c.precio || "", c.valorActual === null ? "" : r2(c.valorActual), c.latente === null ? "" : r2(c.latente)]);
+  const r = calc.resumen;
+  ca.filas.push([]); ca.filas.push(["Total", "", "", r2(r.costeCartera), "", "", r2(r.valorCartera), r2(r.latente)]);
+  ca.estilos = { [ca.filas.length - 1]: ["txtB", "txt", "txt", "eurB", "txt", "txt", "eurB", "eurB"] };
+  // Renta del año
+  const re = { nombre: "Renta " + r.anio, filas: [["Concepto", "Importe"],
+    ["Ganancias por ventas", r2(r.gananciaAnio)], ["Rendimientos (intereses, dividendos, saveback)", r2(r.rendimientos)],
+    ["Compensado con pérdidas de años anteriores", r2(-r.compensado)], ["Base del ahorro", r2(r.base)], ["Cuota estimada", r2(r.cuota)],
+    ["Cuota si vendo lo marcado", r2(r.cuotaSimulada)], ["Ahorro si vendo lo marcado", r2(r.ahorroSimulacion)],
+    ["Pérdidas pendientes al cerrar el año", r.pendientesFinal.length ? r.pendientesFinal.map(x => x.anioOrigen + ": " + eur(x.importe)).join(", ") : "ninguna"],
+    [], ["Estimación de ayuda generada por Mis Stocks el " + fmtFecha(new Date().toISOString().slice(0, 10)) + ". No incluye deducción por doble imposición ni el resto de la declaración."]],
+    formatos: ["txt", "eurB"], anchos: [48, 18] };
+  return libroXlsx([rv, rd, ca, re]);
+}
+
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml" };
 
 const servidor = http.createServer(async (req, res) => {
@@ -973,6 +1075,12 @@ const servidor = http.createServer(async (req, res) => {
         if (v.vigilar) { delete v.vigilar; if (!DB.ops.some(o => o.isin === clave)) { delete DB.valores[clave]; delete DB.precios[clave]; delete DB.historial[clave]; } }
       }
       guardarDB(); return enviar(res, 200, { ok: true });
+    }
+    if (p === "/api/excel" && m === "GET") {
+      const buf = excelMisStocks();
+      res.writeHead(200, { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Length": buf.length,
+        "Content-Disposition": "attachment; filename=\"Mis_Stocks_" + new Date().toISOString().slice(0, 10) + ".xlsx\"" });
+      return res.end(buf);
     }
     if (p === "/api/copia" && m === "GET") {
       res.writeHead(200, { "Content-Type": "application/json", "Content-Disposition": "attachment; filename=\"mis_stocks_" + new Date().toISOString().slice(0, 10) + ".json\"" });
