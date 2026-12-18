@@ -382,7 +382,7 @@ function construirHojas(e) {
 }
 // ===== SERVIDOR DEL COMPLEMENTO "MIS STOCKS" PARA HOME ASSISTANT =====
 // Sin dependencias externas: http + fs de Node. Datos en /data/db.json (entra en los backups de HA).
-const VERSION = "1.0.34";
+const VERSION = "1.0.35";
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -638,21 +638,24 @@ async function revisarAvisos(calc) {
     }
   }
   // subidas / bajadas bruscas dentro de la ventana (no se envían en horario de silencio)
-  for (const c of seguidos) {
+  // Solo valores en cartera; independiente de las alertas de precio y de los vigilados.
+  // Mismo umbral para subir y bajar (si alerta_bajada_pct es 0, usa alerta_subida_pct).
+  const pctSube = OPC.subidaPct, pctBaja = OPC.bajadaPct > 0 ? OPC.bajadaPct : OPC.subidaPct;
+  for (const c of calc.cartera) {
     if (silencio) break;
-    const h = (DB.historial[c.isin] || []).filter(x => Date.now() - x[0] <= OPC.ventanaMin * 60000);
+    const h = (DB.historial[c.isin] || []).filter(x => Date.now() - x[0] <= OPC.ventanaMin * 60000).sort((a, b) => a[0] - b[0]);
     if (h.length < 2 || c.fuente !== "auto") continue;
     const actual = h[h.length - 1][1];
     const min = Math.min(...h.map(x => x[1])), max = Math.max(...h.map(x => x[1]));
     const sube = (actual / min - 1) * 100, baja = (actual / max - 1) * 100;
     // Puede avisar varias veces al día: tras un aviso, espera una ventana completa antes del siguiente del mismo valor
     const reciente = (k) => DB.avisos[k] && Date.now() - Date.parse(DB.avisos[k]) < OPC.ventanaMin * 60000;
-    if (OPC.subidaPct > 0 && sube >= OPC.subidaPct && !reciente("sube:" + c.isin)) {
+    if (pctSube > 0 && sube >= pctSube && !reciente("sube:" + c.isin)) {
       marcarAvisado("sube:" + c.isin);
       await notificar("Mis Stocks: " + c.valor + " sube " + sube.toFixed(1) + " %",
         c.valor + " ha subido un " + sube.toFixed(1) + " % en menos de " + OPC.ventanaMin + " min (de " + min.toFixed(2) + " € a " + actual.toFixed(2) + " €)." + (c.latente !== null && c.latente !== undefined ? " Latente: " + eur(c.latente) + "." : ""), "Mis Stocks · Subidas y bajadas");
     }
-    if (OPC.bajadaPct > 0 && -baja >= OPC.bajadaPct && !reciente("baja:" + c.isin)) {
+    if (pctBaja > 0 && -baja >= pctBaja && !reciente("baja:" + c.isin)) {
       marcarAvisado("baja:" + c.isin);
       await notificar("Mis Stocks: " + c.valor + " baja " + (-baja).toFixed(1) + " %",
         c.valor + " ha bajado un " + (-baja).toFixed(1) + " % en menos de " + OPC.ventanaMin + " min (de " + max.toFixed(2) + " € a " + actual.toFixed(2) + " €).", "Mis Stocks · Subidas y bajadas");
@@ -825,7 +828,11 @@ async function actualizarPrecios() {
         const ant = vS > 0 ? vS / fxS.div / fxS.fx : 0;
         DB.precios[c.isin] = { precio: Math.round(p * 10000) / 10000, anterior: Math.round(ant * 10000) / 10000, anteriorDia: Math.round(antDia * 10000) / 10000, moneda: q.moneda, original: q.precio, simbolo: sim, ts: new Date().toISOString() };
         const hist = (DB.historial[c.isin] = (DB.historial[c.isin] || []).filter(x => Date.now() - x[0] < 24 * 3600e3));
+        // barras de Yahoo de la ventana (convertidas con el cambio actual), para no perder picos entre lecturas
+        const desde = Date.now() - OPC.ventanaMin * 60000;
+        for (const b of sr.puntos) if (b[0] >= desde && !hist.some(x => x[0] === b[0])) hist.push([b[0], b[1] / fxA.div / fxA.fx]);
         hist.push([Date.now(), p]);
+        hist.sort((a, b) => a[0] - b[0]);
       } catch (e) { errores.push(c.valor + " (" + sim + "): " + e.message); }
     }
     guardarDB();
