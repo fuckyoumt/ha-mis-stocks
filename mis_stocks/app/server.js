@@ -382,7 +382,7 @@ function construirHojas(e) {
 }
 // ===== SERVIDOR DEL COMPLEMENTO "MIS STOCKS" PARA HOME ASSISTANT =====
 // Sin dependencias externas: http + fs de Node. Datos en /data/db.json (entra en los backups de HA).
-const VERSION = "1.0.35";
+const VERSION = "1.0.36";
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -429,6 +429,12 @@ function dbVacia() {
   return { version: 1, ops: [], rend: [], valores: {}, pendientes: [], anioPartida: new Date().getFullYear(), precios: {}, avisos: {}, historial: {}, nextId: 1 };
 }
 let DB;
+// Aviso de subida/bajada brusca: se configura en Ajustes y se guarda en db.json.
+// La primera vez toma los valores de la Configuración del complemento.
+function brusco() {
+  if (!DB.brusco) DB.brusco = { sube: OPC.subidaPct > 0, baja: true, pct: OPC.subidaPct > 0 ? OPC.subidaPct : 4, min: OPC.ventanaMin };
+  return DB.brusco;
+}
 function cargarDB() {
   if (fs.existsSync(DB_FILE)) {
     DB = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
@@ -640,25 +646,26 @@ async function revisarAvisos(calc) {
   // subidas / bajadas bruscas dentro de la ventana (no se envían en horario de silencio)
   // Solo valores en cartera; independiente de las alertas de precio y de los vigilados.
   // Mismo umbral para subir y bajar (si alerta_bajada_pct es 0, usa alerta_subida_pct).
-  const pctSube = OPC.subidaPct, pctBaja = OPC.bajadaPct > 0 ? OPC.bajadaPct : OPC.subidaPct;
+  const B = brusco(), ventana = B.min;
+  const pctSube = B.sube ? B.pct : 0, pctBaja = B.baja ? B.pct : 0;
   for (const c of calc.cartera) {
     if (silencio) break;
-    const h = (DB.historial[c.isin] || []).filter(x => Date.now() - x[0] <= OPC.ventanaMin * 60000).sort((a, b) => a[0] - b[0]);
+    const h = (DB.historial[c.isin] || []).filter(x => Date.now() - x[0] <= ventana * 60000).sort((a, b) => a[0] - b[0]);
     if (h.length < 2 || c.fuente !== "auto") continue;
     const actual = h[h.length - 1][1];
     const min = Math.min(...h.map(x => x[1])), max = Math.max(...h.map(x => x[1]));
     const sube = (actual / min - 1) * 100, baja = (actual / max - 1) * 100;
     // Puede avisar varias veces al día: tras un aviso, espera una ventana completa antes del siguiente del mismo valor
-    const reciente = (k) => DB.avisos[k] && Date.now() - Date.parse(DB.avisos[k]) < OPC.ventanaMin * 60000;
+    const reciente = (k) => DB.avisos[k] && Date.now() - Date.parse(DB.avisos[k]) < ventana * 60000;
     if (pctSube > 0 && sube >= pctSube && !reciente("sube:" + c.isin)) {
       marcarAvisado("sube:" + c.isin);
       await notificar("Mis Stocks: " + c.valor + " sube " + sube.toFixed(1) + " %",
-        c.valor + " ha subido un " + sube.toFixed(1) + " % en menos de " + OPC.ventanaMin + " min (de " + min.toFixed(2) + " € a " + actual.toFixed(2) + " €)." + (c.latente !== null && c.latente !== undefined ? " Latente: " + eur(c.latente) + "." : ""), "Mis Stocks · Subidas y bajadas");
+        c.valor + " ha subido un " + sube.toFixed(1) + " % en menos de " + ventana + " min (de " + min.toFixed(2) + " € a " + actual.toFixed(2) + " €)." + (c.latente !== null && c.latente !== undefined ? " Latente: " + eur(c.latente) + "." : ""), "Mis Stocks · Subidas y bajadas");
     }
     if (pctBaja > 0 && -baja >= pctBaja && !reciente("baja:" + c.isin)) {
       marcarAvisado("baja:" + c.isin);
       await notificar("Mis Stocks: " + c.valor + " baja " + (-baja).toFixed(1) + " %",
-        c.valor + " ha bajado un " + (-baja).toFixed(1) + " % en menos de " + OPC.ventanaMin + " min (de " + max.toFixed(2) + " € a " + actual.toFixed(2) + " €).", "Mis Stocks · Subidas y bajadas");
+        c.valor + " ha bajado un " + (-baja).toFixed(1) + " % en menos de " + ventana + " min (de " + max.toFixed(2) + " € a " + actual.toFixed(2) + " €).", "Mis Stocks · Subidas y bajadas");
     }
   }
   // recordatorio de diciembre: minusvalías latentes
@@ -829,7 +836,7 @@ async function actualizarPrecios() {
         DB.precios[c.isin] = { precio: Math.round(p * 10000) / 10000, anterior: Math.round(ant * 10000) / 10000, anteriorDia: Math.round(antDia * 10000) / 10000, moneda: q.moneda, original: q.precio, simbolo: sim, ts: new Date().toISOString() };
         const hist = (DB.historial[c.isin] = (DB.historial[c.isin] || []).filter(x => Date.now() - x[0] < 24 * 3600e3));
         // barras de Yahoo de la ventana (convertidas con el cambio actual), para no perder picos entre lecturas
-        const desde = Date.now() - OPC.ventanaMin * 60000;
+        const desde = Date.now() - brusco().min * 60000;
         for (const b of sr.puntos) if (b[0] >= desde && !hist.some(x => x[0] === b[0])) hist.push([b[0], b[1] / fxA.div / fxA.fx]);
         hist.push([Date.now(), p]);
         hist.sort((a, b) => a[0] - b[0]);
@@ -1011,7 +1018,7 @@ const servidor = http.createServer(async (req, res) => {
       const calc = calcularTodo();
       return enviar(res, 200, { ops: DB.ops, rend: DB.rend, valores: DB.valores, pendientes: DB.pendientes, anioPartida: DB.anioPartida,
         precios: DB.precios, cartera: calc.cartera, resumen: calc.resumen, ventas: calc.ventas,
-        alertas: calc.alertas, hojas: calc.hojas.map(h => h.nombre), version: VERSION, opciones: { silencio: OPC.silencioDesde + "–" + OPC.silencioHasta, notify: OPC.notify_service, minutos: OPC.minutos_precios, ha: !!TOKEN, subida: OPC.subidaPct, bajada: OPC.bajadaPct, ventana: OPC.ventanaMin } });
+        alertas: calc.alertas, hojas: calc.hojas.map(h => h.nombre), version: VERSION, opciones: { silencio: OPC.silencioDesde + "–" + OPC.silencioHasta, notify: OPC.notify_service, minutos: OPC.minutos_precios, ha: !!TOKEN, brusco: brusco() } });
     }
     if (p === "/api/hoja" && m === "GET") {
       const h = calcularTodo().hojas.find(x => x.nombre === url.searchParams.get("nombre"));
@@ -1068,6 +1075,14 @@ const servidor = http.createServer(async (req, res) => {
           alertaMax: v.alertaMax === undefined ? (ant.alertaMax || null) : (num(v.alertaMax, 0) || null) });
       }
       guardarDB(); publicarSensores(calcularTodo()); return enviar(res, 200, { ok: true });
+    }
+    if (p === "/api/brusco" && m === "POST") {
+      const b = await leerCuerpo(req), B = brusco();
+      const pct = num(b.pct, 0), min = Math.round(num(b.min, 0));
+      if (!(pct > 0 && pct <= 100)) throw new Error("El porcentaje debe estar entre 0 y 100");
+      if (!(min >= 5 && min <= 1440)) throw new Error("Los minutos deben estar entre 5 y 1440");
+      DB.brusco = { sube: !!Number(b.sube), baja: !!Number(b.baja), pct, min };
+      guardarDB(); return enviar(res, 200, { ok: true, brusco: DB.brusco });
     }
     if (p === "/api/simular" && m === "POST") {
       const b = await leerCuerpo(req);

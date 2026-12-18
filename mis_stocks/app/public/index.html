@@ -215,6 +215,13 @@ button.sim.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 
   <!-- AJUSTES -->
   <section id="t-ajustes" class="hide">
+    <div class="card"><h2>Subidas y bajadas bruscas</h2>
+      <p class="sub">Para los valores en cartera, sin relación con las alertas de precio. Se guarda al momento.</p>
+      <div class="bar"><label class="chk"><input type="checkbox" id="bSube" onchange="guardarBrusco()"> Subidas</label>
+        <label class="chk"><input type="checkbox" id="bBaja" onchange="guardarBrusco()"> Bajadas</label></div>
+      <div class="fvg"><div><label>Porcentaje %</label><input id="bPct" inputmode="decimal" onchange="guardarBrusco()"></div>
+        <div><label>En minutos</label><input id="bMin" inputmode="numeric" onchange="guardarBrusco()"></div></div>
+    </div>
     <div class="card"><h2>Alertas de precio</h2>
       <p class="sub">Te aviso cuando el precio baje hasta el mínimo o suba hasta el máximo (una vez al día por alerta). Se guarda al momento.</p>
       <div id="listaAlertas"></div>
@@ -589,12 +596,11 @@ function pintarAjustes() {
       '<label class="chk"><input type="checkbox" name="simular"' + (v.simular ? " checked" : "") + ' onchange="simularAjustes(\'' + i + '\', this.checked)"> Simular</label></div>' +
       selectorSim(i, c, v) +
       '<div class="fvg"><div><label>Precio manual €</label><input name="precioManual" inputmode="decimal" value="' + (v.precioManual || "") + '"></div></div></div>'; }).join("");
+  pintarBrusco();
   pintarAlertas();
   pintarPend(S.pendientes);
   $("#version").textContent = "Mis Stocks v" + (S.version || "?");
   $("#infoHA").textContent = S.opciones.ha ? "Conectado a Home Assistant: sensores sensor.mis_stocks_* y avisos " + (S.opciones.notify ? "a notify." + S.opciones.notify : "como notificación persistente") + ". Precios cada " + S.opciones.minutos + " min." +
-    (S.opciones.subida ? " Aviso si un valor sube ≥ " + S.opciones.subida + " %" : "") + (S.opciones.bajada ? (S.opciones.subida ? " o baja ≥ " : " Aviso si un valor baja ≥ ") + S.opciones.bajada + " %" : "") +
-    (S.opciones.subida || S.opciones.bajada ? " en " + S.opciones.ventana + " min." : "") +
     (S.opciones.silencio ? " Sin avisos de mercado de " + S.opciones.silencio + "." : "") + " (Se cambia en la Configuración del complemento.)" : "Modo de prueba (sin Home Assistant).";
 }
 function pintarPend(l) {
@@ -612,6 +618,18 @@ $("#guardarAjustes").onclick = async () => {
   });
   try { await post("ajustes", {anioPartida: $("#anioPartida").value, pendientes: leerPend(), valores}); toast("Guardado"); await cargar(); } catch (e) { toast(e.message); }
 };
+// ---- subidas y bajadas bruscas
+function pintarBrusco() {
+  const B = S.opciones.brusco || {};
+  $("#bSube").checked = !!B.sube; $("#bBaja").checked = !!B.baja;
+  $("#bPct").value = B.pct || ""; $("#bMin").value = B.min || "";
+}
+async function guardarBrusco() {
+  try {
+    const r = await post("brusco", {sube: $("#bSube").checked ? 1 : 0, baja: $("#bBaja").checked ? 1 : 0, pct: $("#bPct").value, min: $("#bMin").value});
+    S.opciones.brusco = r.brusco; toast("Guardado");
+  } catch (e) { toast(e.message); pintarBrusco(); }
+}
 // ---- alertas
 function pintarAlertas() {
   const l = S.alertas || [];
