@@ -382,7 +382,7 @@ function construirHojas(e) {
 }
 // ===== SERVIDOR DEL COMPLEMENTO "MIS STOCKS" PARA HOME ASSISTANT =====
 // Sin dependencias externas: http + fs de Node. Datos en /data/db.json (entra en los backups de HA).
-const VERSION = "1.0.36";
+const VERSION = "1.0.37";
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -700,6 +700,14 @@ function ultimas23(t) {
   if (c > t) c -= 86400000;
   return c - (offsetMadridMs(c) - off);                  // corrige cambio de hora
 }
+// Últimas 23:00 de un día laborable: el lunes (y el fin de semana) la referencia es el viernes, como en Trade Republic
+function ref23(t) {
+  let c = ultimas23(t);
+  while ([0, 6].includes(new Date(c + offsetMadridMs(c)).getUTCDay())) c = ultimas23(c - 3600000);
+  return c;
+}
+// Yahoo marca cada barra con su hora de inicio: la que cierra a las 23:00 es la de las 22:45
+const BARRA = 15 * 60000;
 // Serie intradía (15 min) con pre y post mercado de los últimos 10 días: [[ms, cierre], ...]
 async function serie(simbolo) {
   const fin = Math.floor(Date.now() / 1000), ini = fin - 10 * 86400;
@@ -825,7 +833,7 @@ async function actualizarPrecios() {
       try {
         const sr = await serie(sim);
         if (!sr.puntos.length) throw new Error("sin precio");
-        const ahora = Date.now(), t23 = ultimas23(ahora), t23s = ultimas23(t23 - 7 * 86400000 + 3600000);
+        const ahora = Date.now(), r23 = ref23(ahora), t23 = r23 - BARRA, t23s = ref23(r23 - 7 * 86400000 + 3600000) - BARRA;
         const ult = sr.puntos[sr.puntos.length - 1];
         const fxA = await fxEn(sr.moneda, 0), fxD = await fxEn(sr.moneda, t23), fxS = await fxEn(sr.moneda, t23s);
         const q = { precio: ult[1], moneda: sr.moneda };
