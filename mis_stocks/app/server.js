@@ -382,7 +382,7 @@ function construirHojas(e) {
 }
 // ===== SERVIDOR DEL COMPLEMENTO "MIS STOCKS" PARA HOME ASSISTANT =====
 // Sin dependencias externas: http + fs de Node. Datos en /data/db.json (entra en los backups de HA).
-const VERSION = "1.0.37";
+const VERSION = "1.0.38";
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -819,6 +819,57 @@ async function aEuros(precio, moneda) {
   if (!cacheFx[mon] || ahora - cacheFx[mon].ts > 30 * 60000) cacheFx[mon] = { v: (await yahoo("EUR" + mon + "=X")).precio, ts: ahora };
   return precio / div / cacheFx[mon].v;
 }
+// ---- Lang & Schwarz: solo para valores cuya bolsa de Yahoo cierra antes de las 23:00 (Londres, Fráncfort, Madrid…).
+// Da el precio medio en € por ISIN, de 7:30 a 23:00, como Trade Republic.
+const BOLSA_EUROPA = /\.(L|IL|DE|F|SG|MU|BE|DU|HM|HA|PA|MC|AS|BR|MI|LS|SW|ST|CO|HE|OL|VI|IR|WA)$/i;
+const cacheLS = {};
+async function lsJson(ruta) {
+  const r = await fetch("https://www.ls-tc.de/_rpc/json/" + ruta, { headers: { "User-Agent": "Mozilla/5.0 (HomeAssistant MisStocks)", "Accept": "application/json" }, signal: AbortSignal.timeout(10000) });
+  if (!r.ok) throw new Error("L&S: HTTP " + r.status);
+  return r.json();
+}
+const diaMadrid = t => new Date(t + offsetMadridMs(t)).toISOString().slice(0, 10);
+async function lsPrecio(isin, ahora) {
+  if (!/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(isin)) return null;
+  const c = cacheLS[isin] || (cacheLS[isin] = { id: 0, sinDatos: 0, tsHist: 0, diario: {} });
+  if (!c.id) {
+    if (ahora - c.sinDatos < 24 * 3600e3) return null;
+    const lista = await lsJson(".lstc/instrument/search/main?q=" + isin + "&localeId=2");
+    const x = (Array.isArray(lista) ? lista : []).find(i => i.isin === isin);
+    if (!x) { c.sinDatos = ahora; return null; }
+    c.id = x.instrumentId;
+  }
+  const url = n => "instrument/chart/dataForInstrument?container=chart1&instrumentId=" + c.id + "&marketId=1&quotetype=mid&series=" + n + "&localeId=2";
+  const datos = (j, n) => ((j && j.series && j.series[n] && j.series[n].data) || []).filter(p => p[1] > 0);
+  if (ahora - c.tsHist > 3 * 3600e3) {
+    const d = {};
+    // un punto por día a las 00:00; el del día en curso no es un cierre, así que se descarta
+    for (const p of datos(await lsJson(url("history")), "history").slice(-60)) {
+      const dia = new Date(p[0]).toISOString().slice(0, 10);
+      if (p[0] % 86400000 === 0 && dia < diaMadrid(ahora)) d[dia] = p[1];
+    }
+    c.diario = d; c.tsHist = ahora;
+  }
+  // las horas intradía vienen en hora local alemana, como si fuera UTC; el fin de semana no cuenta
+  const intra = datos(await lsJson(url("intraday")), "intraday")
+    .filter(p => ![0, 6].includes(new Date(p[0]).getUTCDay()))
+    .map(p => [p[0] - offsetMadridMs(p[0] - 3600000), p[1]]);
+  // cierres de las 23:00 vistos por el propio complemento
+  if (!DB.cierresLS) DB.cierresLS = {};
+  const vistos = DB.cierresLS[isin] || (DB.cierresLS[isin] = {});
+  const cierre = t => {
+    const u = intra.filter(p => p[0] <= t && p[0] > t - 3600000).pop();
+    if (u) vistos[diaMadrid(t)] = u[1];
+    for (let i = 0; i < 6; i++) { const d = diaMadrid(t - i * 86400000), x = vistos[d] || c.diario[d]; if (x > 0) return x; }
+    return 0;
+  };
+  const t23 = ref23(ahora), antDia = cierre(t23), ant = cierre(ref23(t23 - 7 * 86400000 + 3600000));
+  for (const d of Object.keys(vistos).sort().slice(0, -10)) delete vistos[d];
+  const hoy = intra.filter(p => p[0] > t23);
+  const precio = hoy.length ? hoy[hoy.length - 1][1] : antDia;
+  if (!(precio > 0) || !(antDia > 0)) throw new Error("L&S: sin precio");
+  return { precio, antDia, ant, puntos: intra };
+}
 let actualizando = false;
 async function actualizarPrecios() {
   if (actualizando) return { ok: false, motivo: "ya en curso" };
@@ -837,15 +888,29 @@ async function actualizarPrecios() {
         const ult = sr.puntos[sr.puntos.length - 1];
         const fxA = await fxEn(sr.moneda, 0), fxD = await fxEn(sr.moneda, t23), fxS = await fxEn(sr.moneda, t23s);
         const q = { precio: ult[1], moneda: sr.moneda };
-        const p = ult[1] / fxA.div / fxA.fx;
+        let p = ult[1] / fxA.div / fxA.fx;
         const vD = valorEn(sr.puntos, t23), vS = valorEn(sr.puntos, t23s);
-        const antDia = vD > 0 ? vD / fxD.div / fxD.fx : 0;
-        const ant = vS > 0 ? vS / fxS.div / fxS.fx : 0;
-        DB.precios[c.isin] = { precio: Math.round(p * 10000) / 10000, anterior: Math.round(ant * 10000) / 10000, anteriorDia: Math.round(antDia * 10000) / 10000, moneda: q.moneda, original: q.precio, simbolo: sim, ts: new Date().toISOString() };
+        let antDia = vD > 0 ? vD / fxD.div / fxD.fx : 0;
+        let ant = vS > 0 ? vS / fxS.div / fxS.fx : 0;
+        let barras = sr.puntos.map(b => [b[0], b[1] / fxA.div / fxA.fx]), fuente = "Yahoo";
+        if (BOLSA_EUROPA.test(sim)) {
+          let ls = null;
+          try { ls = await lsPrecio(c.isin, ahora); }
+          catch (e) {
+            // un fallo suelto no cambia de fuente: se conserva el último precio de L&S hasta 2 horas
+            const u = DB.precios[c.isin];
+            if (u && u.fuente === "L&S" && ahora - Date.parse(u.ts) < 2 * 3600e3) throw e;
+            errores.push(c.valor + ": " + e.message + " (se usa Yahoo)");
+          }
+          if (ls) { p = ls.precio; antDia = ls.antDia; ant = ls.ant; barras = ls.puntos; fuente = "L&S"; }
+        }
+        // al cambiar de fuente, el historial anterior no es comparable (evita avisos bruscos falsos)
+        if (((DB.precios[c.isin] || {}).fuente || "Yahoo") !== fuente) DB.historial[c.isin] = [];
+        DB.precios[c.isin] = { precio: Math.round(p * 10000) / 10000, anterior: Math.round(ant * 10000) / 10000, anteriorDia: Math.round(antDia * 10000) / 10000, moneda: q.moneda, original: q.precio, simbolo: sim, fuente, ts: new Date().toISOString() };
         const hist = (DB.historial[c.isin] = (DB.historial[c.isin] || []).filter(x => Date.now() - x[0] < 24 * 3600e3));
         // barras de Yahoo de la ventana (convertidas con el cambio actual), para no perder picos entre lecturas
         const desde = Date.now() - brusco().min * 60000;
-        for (const b of sr.puntos) if (b[0] >= desde && !hist.some(x => x[0] === b[0])) hist.push([b[0], b[1] / fxA.div / fxA.fx]);
+        for (const b of barras) if (b[0] >= desde && !hist.some(x => x[0] === b[0])) hist.push([b[0], b[1]]);
         hist.push([Date.now(), p]);
         hist.sort((a, b) => a[0] - b[0]);
       } catch (e) { errores.push(c.valor + " (" + sim + "): " + e.message); }
