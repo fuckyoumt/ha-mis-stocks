@@ -83,7 +83,7 @@ summary>span:first-child{flex:1;min-width:0}
 .fvg input{padding:7px}
 label.chk{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--txt);margin:0;white-space:nowrap}
 label.chk input{width:20px;height:20px}
-.simsel{margin-bottom:8px}.simsel select{padding:7px}
+.simsel{margin-bottom:8px}.queda{margin-top:4px}.queda:empty{display:none}.simsel select{padding:7px}
 button.sim{margin-top:6px;padding:4px 10px;font-size:12px}
 button.sim.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 .nw{white-space:nowrap}
@@ -312,7 +312,7 @@ function pintarResumen() {
   ];
   $("#kpisRenta").innerHTML = kr.map(x => '<div class="kpi"><div class="l">' + x[0] + '</div><div class="v">' + x[1] + '</div><div class="sub">' + x[2] + "</div></div>").join("");
   $("#kpis").innerHTML = k.map((x, i) => '<div class="kpi' + (i === 0 ? " main" : "") + '"><div class="l">' + x[0] + '</div><div class="v">' + x[1] + '</div><div class="sub">' + x[2] + "</div></div>").join("");
-  $("#cartera").innerHTML = S.cartera.length ? S.cartera.slice().sort((x, y) => (y.precio ? y.titulos * y.precio : -1) - (x.precio ? x.titulos * x.precio : -1)).map(c =>
+  $("#cartera").innerHTML = S.cartera.length ? porValorActual(S.cartera).map(c =>
     '<details><summary><span><b>' + esc(c.valor) + '</b> ' + (c.simular ? '<span class="chip">simular' + (c.simTitulos > 0 && c.simTitulos < c.titulos ? " " + fq(c.simTitulos) : "") + "</span>" : "") + '<br><span class="sub nw">' + fq(c.titulos) + " títulos</span>" +
       '<br><span class="sub nw">Coste ' + eu(c.coste) + "</span>" +
       '<br><span class="sub nw">Precio medio ' + f2(c.coste / c.titulos) + " €</span></span>" +
@@ -342,6 +342,17 @@ function pintarResumen() {
     '<div class="row"><span>Pérdidas que pasarían a años siguientes si vendo lo marcado</span><span>' + (r.pendientesSimulacion && r.pendientesSimulacion.length ? r.pendientesSimulacion.map(x => eu(x.importe) + " (hasta " + (x.anioOrigen + 4) + ")").join(", ") : "ninguna") + "</span></div>" +
     '<p class="sub">Estimación de ayuda: no incluye deducción por doble imposición ni el resto de la declaración.</p>';
 }
+// de mayor a menor valor actual (títulos × precio); los que no tienen precio, al final
+function porValorActual(l) { const v = c => c.precio ? c.titulos * c.precio : -1; return l.slice().sort((x, y) => v(y) - v(x) || x.valor.localeCompare(y.valor)); }
+// precio medio de los títulos que quedarían tras la venta parcial simulada (FIFO)
+function quedaSim(c) {
+  if (!c || !c.simular || !(c.simTitulos > 0 && c.simTitulos < c.titulos - 1e-6)) return "";
+  let q = 0, coste = 0;
+  for (const l of c.lotes) { if (q >= c.simTitulos - 1e-7) break; const t = Math.min(l.titulos, c.simTitulos - q); q += t; coste += l.coste * t / l.titulos; }
+  const quedan = c.titulos - q;
+  return "Quedarían " + fq(Math.round(quedan * 1e6) / 1e6) + " títulos a un precio medio de <b>" + f2((c.coste - coste) / quedan) + " €</b> (ahora " + f2(c.coste / c.titulos) + " €)";
+}
+function pintarQueda(isin) { const d = document.querySelector('.fv[data-isin="' + isin + '"] .queda'); if (d) d.innerHTML = quedaSim(S.cartera.find(x => x.isin === isin)); }
 function selectorSim(isin, c, v) {
   // opciones acumuladas en orden FIFO: hasta la compra N
   let acum = 0, html = '<option value="0">Todas (' + fq(c.titulos) + " títulos)</option>";
@@ -352,7 +363,7 @@ function selectorSim(isin, c, v) {
     html += '<option value="' + val + '"' + (Math.abs((v.simTitulos || 0) - val) < 1e-6 ? " selected" : "") + ">Hasta la compra del " + fd(l.fecha) + " a " + f2(l.precioCompra) + " € · " + fq(val) + " títulos</option>";
   });
   const res = c.simResultado !== undefined && c.simular ? ' <span class="' + cls(c.simResultado) + '">' + (c.simResultado > 0 ? "+" : "") + f2(c.simResultado) + " €</span>" : "";
-  return '<div class="simsel"><label>Simular venta de (FIFO)' + res + '</label><select onchange="simularTitulos(\'' + isin + '\', this.value)">' + html + "</select></div>";
+  return '<div class="simsel"><label>Simular venta de (FIFO)' + res + '</label><select onchange="simularTitulos(\'' + isin + '\', this.value)">' + html + '</select><div class="sub queda">' + quedaSim(c) + "</div></div>";
 }
 async function simularTitulos(isin, titulos) {
   try {
@@ -363,6 +374,7 @@ async function simularTitulos(isin, titulos) {
     document.querySelectorAll('.fv[data-isin="' + isin + '"] input[name=simular]').forEach(x => x.checked = true);
     const lab = document.querySelector('.fv[data-isin="' + isin + '"] .simsel label');
     if (lab && c) lab.innerHTML = 'Simular venta de (FIFO) <span class="' + cls(c.simResultado) + '">' + (c.simResultado > 0 ? "+" : "") + f2(c.simResultado) + " €</span>";
+    pintarQueda(isin);
     toast("Simulación: " + fq(c.simTitulosEfectivos) + " títulos · ahorro total " + eu(S.resumen.ahorroSimulacion));
   } catch (e) { toast(e.message); }
 }
@@ -372,6 +384,7 @@ async function simularAjustes(isin, marcado) {
     S = await api("estado"); pintarResumen();   // no repinta Ajustes para no perder otros cambios sin guardar
     const c = S.cartera.find(x => x.isin === isin), lab = document.querySelector('.fv[data-isin="' + isin + '"] .simsel label');
     if (lab && c) lab.innerHTML = "Simular venta de (FIFO)" + (marcado && c.simResultado !== undefined ? ' <span class="' + cls(c.simResultado) + '">' + (c.simResultado > 0 ? "+" : "") + f2(c.simResultado) + " €</span>" : "");
+    pintarQueda(isin);
     toast((marcado ? "Incluido en" : "Quitado de") + " la simulación · ahorro " + eu(S.resumen.ahorroSimulacion));
   } catch (e) { toast(e.message); }
 }
@@ -588,7 +601,7 @@ $("#btnCsv").onclick = () => { location.href = "api/hoja?csv=1&nombre=" + encode
 // ---- ajustes
 function pintarAjustes() {
   $("#anioPartida").value = S.anioPartida;
-  const isins = S.cartera.map(c => c.isin);
+  const isins = porValorActual(S.cartera).map(c => c.isin);
   $("#tablaValores").innerHTML = isins.map(i => { const v = S.valores[i] || {}, c = S.cartera.find(x => x.isin === i);
     return '<div class="fv" data-isin="' + i + '">' +
       '<div class="fvh"><span><b>' + esc(c.valor) + '</b><br><span class="sub">' + (c.precio ? f2(c.precio) + " € · " : "") +
@@ -632,7 +645,9 @@ async function guardarBrusco() {
 }
 // ---- alertas
 function pintarAlertas() {
-  const l = S.alertas || [];
+  // en cartera primero, por valor actual; después los vigilados, por nombre
+  const orden = porValorActual(S.cartera).map(c => c.isin), pos = a => { const i = orden.indexOf(a.clave); return i < 0 ? 1e6 : i; };
+  const l = (S.alertas || []).slice().sort((a, b) => pos(a) - pos(b));
   $("#listaAlertas").innerHTML = l.length ? l.map(a => '<div class="al" data-clave="' + esc(a.clave) + '">' +
     '<div class="alh"><span><b>' + esc(a.nombre) + '</b> <span class="chip">' + (a.enCartera ? "en cartera" : "vigilado") + '</span><br><span class="sub">' + esc(a.simbolo || a.clave) + '</span></span>' +
     '<span class="der">' + (a.precio ? '<span class="lin"><b>' + f2(a.precio) + " €</b>" + (a.moneda && a.moneda !== "EUR" && a.original > 0 ? ' <small class="sub">' + f2(a.original) + (a.moneda === "USD" ? " $" : " " + esc(a.moneda)) + "</small>" : "") + "</span>" : '<span class="sub">sin precio aún</span>') +
@@ -642,7 +657,7 @@ function pintarAlertas() {
     '<button class="b2 del" onclick="borrarAlerta(this)">🗑</button></div></div>').join("") : '<p class="sub">No tienes alertas. Añade una abajo.</p>';
   const ya = new Set(l.map(a => a.clave));
   $("#selAlerta").innerHTML = '<option value="">+ Añadir alerta…</option><optgroup label="En cartera">' +
-    S.cartera.filter(c => !ya.has(c.isin)).map(c => '<option value="' + c.isin + '">' + esc(c.valor) + "</option>").join("") + "</optgroup>" +
+    porValorActual(S.cartera).filter(c => !ya.has(c.isin)).map(c => '<option value="' + c.isin + '">' + esc(c.valor) + "</option>").join("") + "</optgroup>" +
     '<option value="__otro">Otro valor (ISIN o nombre)…</option>';
 }
 async function guardarAlerta(inp) {
