@@ -382,7 +382,7 @@ function construirHojas(e) {
 }
 // ===== SERVIDOR DEL COMPLEMENTO "MIS STOCKS" PARA HOME ASSISTANT =====
 // Sin dependencias externas: http + fs de Node. Datos en /data/db.json (entra en los backups de HA).
-const VERSION = "1.0.40";
+const VERSION = "1.0.41";
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -982,6 +982,7 @@ async function limpiarRend(b) {
     if (!(r.bruto > 0)) throw new Error("El dividendo no llega a un céntimo");
   }
   if (!(r.bruto > 0)) throw new Error("Importe bruto no válido");
+  if (r.retencion < 0 || r.retencion > r.bruto) throw new Error("Los impuestos no cuadran con el bruto");
   return r;
 }
 
@@ -1092,7 +1093,7 @@ function excelMisStocks() {
     rv.bandas.push(banda);
   }
   // Rendimientos
-  const rd = { nombre: "Rendimientos", filas: [["Fecha", "Tipo", "Valor / origen", "Cantidad", "Dividendo", "Moneda", "Cambio $/€", "Bruto", "Retención", "Neto"]], formatos: ["fec", "txt", "txt", "num", "num", "txt", "num", "eur", "eur", "eur"], anchos: [11, 12, 26, 11, 11, 9, 11, 12, 12, 12] };
+  const rd = { nombre: "Rendimientos", filas: [["Fecha", "Tipo", "Valor / origen", "Cantidad", "Dividendo", "Moneda", "Cambio $/€", "Bruto", "Impuestos", "Limpio"]], formatos: ["fec", "txt", "txt", "num", "num", "txt", "num", "eur", "eur", "eur"], anchos: [11, 12, 26, 11, 11, 9, 11, 12, 12, 12] };
   for (const r of DB.rend.slice().sort((a, b) => a.fecha.localeCompare(b.fecha))) rd.filas.push([fecha(r.fecha), r.tipo, r.valor || "", r.cantidad || "", r.dividendo || "", r.dividendo ? (r.moneda === "USD" ? "$" : "€") : "", r.cambio || "", Number(r.bruto), Number(r.retencion || 0), r2(Number(r.bruto) - Number(r.retencion || 0))]);
   // Cartera
   const ca = { nombre: "Cartera", filas: [["Valor", "ISIN", "Títulos", "Coste", "Precio medio", "Precio actual", "Valor actual", "Desde compra"]], formatos: ["txt", "txt", "num", "eur", "eur", "eur", "eur", "eurB"], anchos: [24, 15, 12, 13, 13, 13, 14, 14] };

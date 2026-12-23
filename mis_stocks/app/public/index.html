@@ -180,7 +180,8 @@ button.sim.on{background:var(--acc);color:#fff;border-color:var(--acc)}
           <div class="divi"><label>Dividendo por valor</label><div style="display:flex;gap:6px"><input name="dividendo" inputmode="decimal" autocomplete="off" style="flex:1;min-width:0"><select name="moneda" aria-label="Moneda" style="width:auto"><option value="EUR">€</option><option value="USD">$</option></select></div></div>
           <div class="hide" id="cajaCambio"><label>Cambio ($ por 1 €)</label><input name="cambio" inputmode="decimal" autocomplete="off"></div>
           <div id="cajaBruto"><label>Bruto €</label><input name="bruto" inputmode="decimal"></div>
-          <div><label>Retención €</label><input name="retencion" inputmode="decimal" value="0"></div>
+          <div><label>Impuestos €</label><input name="retencion" inputmode="decimal" autocomplete="off" value="0"></div>
+          <div><label>Total limpio recibido €</label><input name="limpio" inputmode="decimal" autocomplete="off"></div>
           <div class="full sub" id="prevRend"></div>
           <div class="full bar"><button class="b" type="submit">Guardar</button><button class="b2" type="button" id="cancelRend">Limpiar</button></div>
         </div>
@@ -556,47 +557,85 @@ function fijarSelRend(valor) {
 // Dividendos: cantidad × dividendo por valor (en € o $). Intereses, o dividendos antiguos sin desglose: bruto directo
 const nr = k => Number(String(fRend[k].value).trim().replace(",", ".")) || 0;
 let cambioInfo = "", cambioManual = false, pideCambio = 0;
+// Campos escritos a mano: el que falte entre impuestos, limpio y cambio (o bruto) se calcula
+let tocado = {}, cambioRef = 0;
+const c2 = x => (Math.round(x * 100 + 1e-7) / 100).toFixed(2).replace(".", ",");
+const red2 = x => Math.round(x * 100 + 1e-7) / 100;
+// No se toca el campo en el que se está escribiendo
+const poner = (k, v) => { if (document.activeElement !== fRend[k]) fRend[k].value = v; };
 function camposRend() {
   const div = fRend.tipo.value === "Dividendos", usd = div && fRend.moneda.value === "USD";
   const antiguo = div && fRend.dataset.antiguo === "1" && !fRend.cantidad.value.trim() && !fRend.dividendo.value.trim();
+  const directo = !div || antiguo;
   document.querySelectorAll("#fRend .divi").forEach(x => x.classList.toggle("hide", !div));
   $("#cajaCambio").classList.toggle("hide", !usd);
-  $("#cajaBruto").classList.toggle("hide", div && !antiguo);
-  let t = "";
-  if (antiguo) t = "Apunte antiguo sin desglose: puedes dejar el bruto o rellenar cantidad y dividendo.";
-  else if (div) {
-    const q = nr("cantidad"), d = nr("dividendo"), c = usd ? nr("cambio") : 1;
-    if (q > 0 && d > 0 && c > 0) { const b = Math.round(q * d / c * 100 + 1e-7) / 100; t = "Bruto: " + (usd ? f2(q * d) + " $ = " : "") + eu(b) + " · Neto: " + eu(b - nr("retencion")); }
-    if (usd && cambioInfo) t += (t ? " · " : "") + cambioInfo;
-  }
-  $("#prevRend").textContent = t;
+  $("#cajaBruto").classList.toggle("hide", !directo);
+  const total = nr("cantidad") * nr("dividendo"), ambos = tocado.retencion && tocado.limpio, suma = nr("retencion") + nr("limpio");
+  let bruto = 0, info = cambioInfo, aviso = "";
+  if (directo) {
+    if (ambos && !tocado.bruto && suma > 0) poner("bruto", c2(suma));
+    bruto = nr("bruto");
+  } else if (usd) {
+    if (!cambioManual) {
+      const deriva = ambos && total > 0 && suma > 0, c = deriva ? total / suma : cambioRef;
+      poner("cambio", c > 0 ? String(Math.round(c * 1e6) / 1e6).replace(".", ",") : "");
+      if (deriva) {
+        info = "Cambio según lo recibido";
+        if (cambioRef > 0 && Math.abs(c / cambioRef - 1) > 0.03) aviso = "⚠️ Ese cambio se aleja del oficial (" + fq(cambioRef) + "): revisa los importes";
+      }
+    }
+    if (nr("cambio") > 0) bruto = red2(total / nr("cambio"));
+  } else bruto = red2(total);
+  if (bruto > 0) {
+    if (tocado.limpio && tocado.ultimo !== "retencion") poner("retencion", c2(Math.max(0, bruto - nr("limpio"))));
+    else poner("limpio", c2(bruto - nr("retencion")));
+    if (tocado.limpio && !(nr("limpio") > 0)) aviso = "⚠️ El limpio no es un importe válido";
+    else if (tocado.limpio && nr("limpio") > bruto + 0.001) aviso = "⚠️ El limpio es mayor que el bruto (" + eu(bruto) + ")";
+  } else { if (!tocado.limpio) poner("limpio", ""); if (!tocado.retencion) poner("retencion", tocado.limpio ? "" : "0"); }
+  let t = [];
+  if (antiguo) t.push("Apunte antiguo sin desglose: puedes dejar el bruto o rellenar cantidad y dividendo.");
+  else if (div && bruto > 0) t.push("Bruto: " + (usd ? f2(total) + " $ = " : "") + eu(bruto));
+  if (usd && info) t.push(info);
+  if (aviso) t.push(aviso);
+  $("#prevRend").textContent = t.join(" · ");
 }
 async function traerCambio() {
   const n = ++pideCambio;
   if (fRend.tipo.value !== "Dividendos" || fRend.moneda.value !== "USD" || cambioManual || !fRend.fecha.value) { camposRend(); return; }
-  fRend.cambio.value = ""; cambioInfo = "Buscando el cambio…"; camposRend();
+  cambioRef = 0; cambioInfo = "Buscando el cambio…"; camposRend();
   try {
     const r = await api("cambio?fecha=" + fRend.fecha.value); if (n !== pideCambio) return;
-    fRend.cambio.value = String(r.cambio).replace(".", ","); cambioInfo = "Cambio " + r.fuente + " del " + fd(r.fecha);
+    cambioRef = r.cambio; cambioInfo = "Cambio " + r.fuente + " del " + fd(r.fecha);
   } catch (e) { if (n !== pideCambio) return; cambioInfo = e.message; }
   camposRend();
 }
-["cantidad", "dividendo", "bruto", "retencion"].forEach(k => fRend[k].addEventListener("input", camposRend));
-fRend.cambio.addEventListener("input", () => { pideCambio++; cambioManual = !!fRend.cambio.value.trim(); cambioInfo = cambioManual ? "Cambio puesto a mano" : ""; camposRend(); });
+["cantidad", "dividendo"].forEach(k => fRend[k].addEventListener("input", camposRend));
+["bruto", "retencion", "limpio"].forEach(k => fRend[k].addEventListener("input", () => {
+  tocado[k] = !!fRend[k].value.trim();
+  if (k !== "bruto") tocado.ultimo = tocado[k] ? k : (tocado.limpio ? "limpio" : tocado.retencion ? "retencion" : "");
+  camposRend();
+}));
+fRend.cambio.addEventListener("input", () => { pideCambio++; cambioManual = true; cambioInfo = "Cambio puesto a mano"; camposRend(); });
+fRend.cambio.addEventListener("change", () => { if (!fRend.cambio.value.trim()) { cambioManual = false; traerCambio(); } });
 ["tipo", "moneda", "fecha"].forEach(k => fRend[k].addEventListener("change", traerCambio));
-function limpiarRend() { fRend.reset(); fRend.id.value = ""; fRend.dataset.antiguo = ""; pideCambio++; cambioInfo = ""; cambioManual = false; if ($("#selRend").options.length) fijarSelRend(""); fRend.fecha.value = new Date().toISOString().slice(0, 10); $("#tituloRend").textContent = "Nuevo interés o dividendo"; camposRend(); }
+["cambio", "bruto", "retencion", "limpio"].forEach(k => { fRend[k].addEventListener("focus", () => fRend[k].select()); fRend[k].addEventListener("blur", () => setTimeout(camposRend, 0)); });
+function limpiarRend() { fRend.reset(); fRend.id.value = ""; fRend.dataset.antiguo = ""; pideCambio++; cambioInfo = ""; cambioManual = false; tocado = {}; cambioRef = 0; if ($("#selRend").options.length) fijarSelRend(""); fRend.fecha.value = new Date().toISOString().slice(0, 10); $("#tituloRend").textContent = "Nuevo interés o dividendo"; camposRend(); }
 $("#cancelRend").onclick = limpiarRend;
 $("#selRend").addEventListener("change", elegirRend);
 fRend.onsubmit = async e => {
   e.preventDefault();
+  if (document.activeElement && document.activeElement.form === fRend) document.activeElement.blur();
+  camposRend();
   if (!fRend.valor.value.trim()) { toast("Elige el valor o el origen"); return; }
   if (fRend.tipo.value === "Dividendos" && $("#cajaBruto").classList.contains("hide")) {
     if (!(nr("cantidad") > 0)) { toast("Pon la cantidad de valores"); return; }
     if (!(nr("dividendo") > 0)) { toast("Pon el dividendo por valor"); return; }
+    if (fRend.moneda.value === "USD" && !(nr("cambio") > 0)) { toast("Falta el cambio: espera un momento o escríbelo"); return; }
   } else if (!(nr("bruto") > 0)) { toast("Pon el importe bruto"); return; }
+  if ($("#prevRend").textContent.includes("⚠️ El limpio")) { toast("Revisa el total limpio recibido"); return; }
   try { await post("rend", Object.fromEntries(new FormData(fRend))); toast("Guardado"); limpiarRend(); await cargar(); } catch (err) { toast(err.message); }
 };
-function editarRend(id) { const r = S.rend.find(x => x.id === id); for (const k of ["id", "tipo", "fecha", "bruto", "retencion", "cantidad", "dividendo", "moneda", "cambio"]) fRend[k].value = r[k] === undefined ? (k === "moneda" ? "EUR" : "") : r[k]; fijarSelRend(r.valor || ""); fRend.dataset.antiguo = r.tipo === "Dividendos" && !r.dividendo ? "1" : ""; pideCambio++; cambioManual = false; cambioInfo = r.cambio ? "Cambio guardado" : ""; camposRend(); $("#tituloRend").textContent = "Editar apunte"; window.scrollTo(0, 0); }
+function editarRend(id) { const r = S.rend.find(x => x.id === id); for (const k of ["id", "tipo", "fecha", "bruto", "retencion", "cantidad", "dividendo", "moneda", "cambio"]) fRend[k].value = r[k] === undefined ? (k === "moneda" ? "EUR" : "") : r[k]; fijarSelRend(r.valor || ""); fRend.dataset.antiguo = r.tipo === "Dividendos" && !r.dividendo ? "1" : ""; pideCambio++; cambioManual = false; tocado = {}; cambioRef = r.cambio || 0; cambioInfo = r.cambio ? "Cambio guardado" : ""; camposRend(); $("#tituloRend").textContent = "Editar apunte"; window.scrollTo(0, 0); }
 async function borrarRend(id) { if (!(await preguntar("¿Borrar este apunte?"))) return; try { await api("rend/" + id, {method: "DELETE"}); await cargar(); } catch (e) { toast(e.message); } }
 function pintarRend() {
   const anios = [...new Set(S.rend.map(r => r.fecha.slice(0, 4)))].sort().reverse();
@@ -604,9 +643,9 @@ function pintarRend() {
   sel.innerHTML = anios.map(a => "<option>" + a + "</option>").join(""); if (act) sel.value = act;
   const l = S.rend.filter(r => r.fecha.slice(0, 4) === sel.value).sort((a, b) => b.fecha.localeCompare(a.fecha));
   let tb = 0, tr = 0; for (const r of l) { tb += r.bruto; tr += r.retencion; }
-  $("#listaRend").innerHTML = '<p class="sub">Total ' + sel.value + ": bruto " + eu(tb) + " · retención " + eu(tr) + ". El saveback se calcula solo desde las operaciones.</p>" +
+  $("#listaRend").innerHTML = '<p class="sub">Total ' + sel.value + ": limpio " + eu(tb - tr) + " · impuestos " + eu(tr) + " · bruto " + eu(tb) + ". El saveback se calcula solo desde las operaciones.</p>" +
     l.map(r => '<div class="row"><span>' + fd(r.fecha) + ' <span class="chip">' + esc(r.tipo) + "</span><br>" + esc(r.valor) + (r.dividendo ? '<br><span class="sub">' + fq(r.cantidad) + " × " + fq(r.dividendo) + (r.moneda === "USD" ? " $ · cambio " + fq(r.cambio) : " €") + "</span>" : "") + "</span>" +
-      '<span style="text-align:right"><b>' + eu(r.bruto) + '</b><br><span class="sub">ret. ' + f2(r.retencion) + '</span><br><button class="b2" onclick="editarRend(' + r.id + ')">✎</button> ' + (consolidado(r) ? '<span class="sub" title="Consolidado">🔒</span>' : '<button class="b2 del" onclick="borrarRend(' + r.id + ')">🗑</button>') + "</span></div>").join("");
+      '<span style="text-align:right"><b>' + eu(r.bruto - r.retencion) + '</b><br><span class="sub">bruto ' + f2(r.bruto) + '<br>impuestos ' + f2(r.retencion) + '</span><br><button class="b2" onclick="editarRend(' + r.id + ')">✎</button> ' + (consolidado(r) ? '<span class="sub" title="Consolidado">🔒</span>' : '<button class="b2 del" onclick="borrarRend(' + r.id + ')">🗑</button>') + "</span></div>").join("");
 }
 $("#anioRend").onchange = pintarRend;
 
