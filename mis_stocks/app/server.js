@@ -382,7 +382,7 @@ function construirHojas(e) {
 }
 // ===== SERVIDOR DEL COMPLEMENTO "MIS STOCKS" PARA HOME ASSISTANT =====
 // Sin dependencias externas: http + fs de Node. Datos en /data/db.json (entra en los backups de HA).
-const VERSION = "1.0.39";
+const VERSION = "1.0.40";
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -809,6 +809,35 @@ async function fxEn(moneda, t) {
   if (!(fx > 0)) throw new Error("sin cambio " + mon);
   return { fx, div };
 }
+// Cambio (moneda por 1 €) de un día: el oficial del BCE de esa fecha (o del último día hábil anterior); si falla, el cierre de Yahoo
+const cacheCambio = {};
+async function cambioDia(moneda, fecha) {
+  if (moneda === "EUR") return { cambio: 1, fecha, fuente: "" };
+  const hoy = new Date().toISOString().slice(0, 10), f = fecha > hoy ? hoy : fecha, k = moneda + f;
+  const c = cacheCambio[k];
+  if (c && (f < hoy || Date.now() - c.ts < 30 * 60000)) return c.v;
+  let v;
+  try {
+    const r = await fetch("https://api.frankfurter.dev/v1/" + f + "?base=EUR&symbols=" + moneda, { headers: { "User-Agent": "Mozilla/5.0 (HomeAssistant MisStocks)" }, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const j = await r.json(), x = Number(j.rates && j.rates[moneda]);
+    if (!(x > 0)) throw new Error("sin datos");
+    v = { cambio: x, fecha: j.date, fuente: "BCE" };
+  } catch (e) {
+    log("Cambio BCE", moneda, f, e.message);
+    try {
+      const fin = Date.parse(f + "T00:00:00Z") / 1000 + 86400;
+      const r = await fetch("https://query1.finance.yahoo.com/v8/finance/chart/EUR" + moneda + "=X?period1=" + (fin - 8 * 86400) + "&period2=" + fin + "&interval=1d", { headers: { "User-Agent": "Mozilla/5.0 (HomeAssistant MisStocks)" }, signal: AbortSignal.timeout(8000) });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const r0 = (await r.json()).chart.result[0], cl = r0.indicators.quote[0].close;
+      let i = cl.length - 1; while (i >= 0 && !(cl[i] > 0)) i--;
+      if (i < 0) throw new Error("sin datos");
+      v = { cambio: Math.round(cl[i] * 10000) / 10000, fecha: new Date((r0.timestamp[i] + 7200) * 1000).toISOString().slice(0, 10), fuente: "Yahoo" };
+    } catch (e2) { log("Cambio Yahoo", moneda, f, e2.message); throw new Error("No he podido obtener el cambio: escríbelo a mano"); }
+  }
+  cacheCambio[k] = { v, ts: Date.now() };
+  return v;
+}
 const cacheFx = {};
 async function aEuros(precio, moneda) {
   if (!moneda || moneda === "EUR") return precio;
@@ -938,10 +967,20 @@ function limpiarOp(b) {
   if (!o.valor) { const p = DB.ops.find(x => x.isin === o.isin); o.valor = p ? p.valor : o.isin; }
   return o;
 }
-function limpiarRend(b) {
+async function limpiarRend(b) {
   const r = { fecha: String(b.fecha || "").slice(0, 10), tipo: String(b.tipo || "Dividendos"), valor: String(b.valor || ""),
-    bruto: num(b.bruto, 0), retencion: num(b.retencion, 0), nota: String(b.nota || "") };
+    bruto: num(b.bruto, 0), retencion: num(b.retencion, 0) };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(r.fecha)) throw new Error("Fecha no válida");
+  if (r.tipo === "Dividendos" && (num(b.cantidad, 0) || num(b.dividendo, 0))) {
+    // Dividendo: bruto = títulos × dividendo por título, pasado a € si viene en dólares
+    r.cantidad = num(b.cantidad, 0); r.dividendo = num(b.dividendo, 0); r.moneda = b.moneda === "USD" ? "USD" : "EUR";
+    if (!(r.cantidad > 0)) throw new Error("Cantidad de valores no válida");
+    if (!(r.dividendo > 0)) throw new Error("Dividendo por valor no válido");
+    let cambio = 1;
+    if (r.moneda === "USD") { cambio = num(b.cambio, 0); if (!(cambio > 0)) cambio = (await cambioDia("USD", r.fecha)).cambio; r.cambio = cambio; }
+    r.bruto = Math.round(r.cantidad * r.dividendo / cambio * 100 + 1e-7) / 100;
+    if (!(r.bruto > 0)) throw new Error("El dividendo no llega a un céntimo");
+  }
   if (!(r.bruto > 0)) throw new Error("Importe bruto no válido");
   return r;
 }
@@ -1053,8 +1092,8 @@ function excelMisStocks() {
     rv.bandas.push(banda);
   }
   // Rendimientos
-  const rd = { nombre: "Rendimientos", filas: [["Fecha", "Tipo", "Valor / origen", "Bruto", "Retención", "Neto", "Nota"]], formatos: ["fec", "txt", "txt", "eur", "eur", "eur", "txt"], anchos: [11, 12, 26, 12, 12, 12, 30] };
-  for (const r of DB.rend.slice().sort((a, b) => a.fecha.localeCompare(b.fecha))) rd.filas.push([fecha(r.fecha), r.tipo, r.valor || "", Number(r.bruto), Number(r.retencion || 0), r2(Number(r.bruto) - Number(r.retencion || 0)), r.nota || ""]);
+  const rd = { nombre: "Rendimientos", filas: [["Fecha", "Tipo", "Valor / origen", "Cantidad", "Dividendo", "Moneda", "Cambio $/€", "Bruto", "Retención", "Neto"]], formatos: ["fec", "txt", "txt", "num", "num", "txt", "num", "eur", "eur", "eur"], anchos: [11, 12, 26, 11, 11, 9, 11, 12, 12, 12] };
+  for (const r of DB.rend.slice().sort((a, b) => a.fecha.localeCompare(b.fecha))) rd.filas.push([fecha(r.fecha), r.tipo, r.valor || "", r.cantidad || "", r.dividendo || "", r.dividendo ? (r.moneda === "USD" ? "$" : "€") : "", r.cambio || "", Number(r.bruto), Number(r.retencion || 0), r2(Number(r.bruto) - Number(r.retencion || 0))]);
   // Cartera
   const ca = { nombre: "Cartera", filas: [["Valor", "ISIN", "Títulos", "Coste", "Precio medio", "Precio actual", "Valor actual", "Desde compra"]], formatos: ["txt", "txt", "num", "eur", "eur", "eur", "eur", "eurB"], anchos: [24, 15, 12, 13, 13, 13, 14, 14] };
   for (const c of calc.cartera.slice().sort((a, b) => (b.valorActual || 0) - (a.valorActual || 0))) ca.filas.push([c.valor, c.isin, c.titulos, r2(c.coste), r2(c.coste / c.titulos), c.precio || "", c.valorActual === null ? "" : r2(c.valorActual), c.latente === null ? "" : r2(c.latente)]);
@@ -1122,9 +1161,14 @@ const servidor = http.createServer(async (req, res) => {
       if (esConsolidado(o)) throw new Error("Operación consolidada: no se puede borrar");
       DB.ops = DB.ops.filter(x => x.id !== Number(mm[1])); guardarDB(); publicarSensores(calcularTodo()); return enviar(res, 200, { ok: true });
     }
+    if (p === "/api/cambio" && m === "GET") {
+      const f = String(url.searchParams.get("fecha") || "");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) throw new Error("Fecha no válida");
+      return enviar(res, 200, await cambioDia("USD", f));
+    }
     if (p === "/api/rend" && m === "POST") {
-      const b = await leerCuerpo(req); const r = limpiarRend(b);
-      if (b.id) { const i = DB.rend.findIndex(x => x.id === Number(b.id)); if (i < 0) throw new Error("No existe"); r.id = Number(b.id); DB.rend[i] = r; }
+      const b = await leerCuerpo(req); const r = await limpiarRend(b);
+      if (b.id) { const i = DB.rend.findIndex(x => x.id === Number(b.id)); if (i < 0) throw new Error("No existe"); r.id = Number(b.id); if (DB.rend[i].nota) r.nota = DB.rend[i].nota; DB.rend[i] = r; }
       else { r.id = DB.nextId++; DB.rend.push(r); }
       guardarDB(); publicarSensores(calcularTodo()); return enviar(res, 200, { ok: true, id: r.id });
     }
