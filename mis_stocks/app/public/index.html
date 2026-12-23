@@ -539,13 +539,20 @@ function rellenarSelRend() {
     '<option value="__otro">Otro…</option>';
   sel.value = act;
 }
+// Moneda habitual del dividendo: la del último apunte de ese valor o, si no hay, $ para los de EE. UU.
+function monedaDividendo(valor) {
+  const ult = S.rend.filter(r => r.valor === valor && r.dividendo).sort((a, b) => b.fecha.localeCompare(a.fecha) || b.id - a.id)[0];
+  if (ult && ult.moneda === "USD") return "USD";
+  const o = S.ops.find(x => x.valor === valor), isin = o ? o.isin : "", p = S.precios[isin];
+  return isin.startsWith("US") || (p && p.moneda === "USD") ? "USD" : "EUR";
+}
 function elegirRend() {
   const v = $("#selRend").value, otro = v === "__otro";
   $("#otroRend").classList.toggle("hide", !otro);
   fRend.valor.value = otro ? "" : v;
   if (v === "Cuenta remunerada") fRend.tipo.value = "Intereses";
-  else if (v && !otro) fRend.tipo.value = "Dividendos";
-  camposRend();
+  else if (v && !otro) { fRend.tipo.value = "Dividendos"; fRend.moneda.value = monedaDividendo(v); }
+  traerCambio();
   if (otro) fRend.valor.focus();
 }
 function fijarSelRend(valor) {
@@ -587,10 +594,13 @@ function camposRend() {
     if (nr("cambio") > 0) bruto = red2(total / nr("cambio"));
   } else bruto = red2(total);
   if (bruto > 0) {
-    if (tocado.limpio && tocado.ultimo !== "retencion") poner("retencion", c2(Math.max(0, bruto - nr("limpio"))));
+    if (ambos && nr("limpio") > 0 && Math.abs(suma - bruto) > 0.021) {
+      aviso = "⚠️ No cuadra: limpio + impuestos = " + eu(suma) + ", pero el bruto es " + eu(bruto) + (div && !directo && !usd ? ". ¿El dividendo es en dólares?" : "");
+    } else if (ambos) { /* cuadra: se respetan los dos */ }
+    else if (tocado.limpio) poner("retencion", c2(Math.max(0, bruto - nr("limpio"))));
     else poner("limpio", c2(bruto - nr("retencion")));
     if (tocado.limpio && !(nr("limpio") > 0)) aviso = "⚠️ El limpio no es un importe válido";
-    else if (tocado.limpio && nr("limpio") > bruto + 0.001) aviso = "⚠️ El limpio es mayor que el bruto (" + eu(bruto) + ")";
+    else if (!aviso && tocado.limpio && nr("limpio") > bruto + 0.001) aviso = "⚠️ El limpio es mayor que el bruto (" + eu(bruto) + ")";
   } else { if (!tocado.limpio) poner("limpio", ""); if (!tocado.retencion) poner("retencion", tocado.limpio ? "" : "0"); }
   let t = [];
   if (antiguo) t.push("Apunte antiguo sin desglose: puedes dejar el bruto o rellenar cantidad y dividendo.");
@@ -617,6 +627,8 @@ async function traerCambio() {
 }));
 fRend.cambio.addEventListener("input", () => { pideCambio++; cambioManual = true; cambioInfo = "Cambio puesto a mano"; camposRend(); });
 fRend.cambio.addEventListener("change", () => { if (!fRend.cambio.value.trim()) { cambioManual = false; traerCambio(); } });
+// Al corregir la moneda de un apunte guardado, sus impuestos en € se dan por buenos
+fRend.moneda.addEventListener("change", () => { if (fRend.id.value && nr("retencion") > 0 && !tocado.limpio) { tocado.retencion = true; tocado.ultimo = "retencion"; } });
 ["tipo", "moneda", "fecha"].forEach(k => fRend[k].addEventListener("change", traerCambio));
 ["cambio", "bruto", "retencion", "limpio"].forEach(k => { fRend[k].addEventListener("focus", () => fRend[k].select()); fRend[k].addEventListener("blur", () => setTimeout(camposRend, 0)); });
 function limpiarRend() { fRend.reset(); fRend.id.value = ""; fRend.dataset.antiguo = ""; pideCambio++; cambioInfo = ""; cambioManual = false; tocado = {}; cambioRef = 0; if ($("#selRend").options.length) fijarSelRend(""); fRend.fecha.value = new Date().toISOString().slice(0, 10); $("#tituloRend").textContent = "Nuevo interés o dividendo"; camposRend(); }
@@ -632,7 +644,7 @@ fRend.onsubmit = async e => {
     if (!(nr("dividendo") > 0)) { toast("Pon el dividendo por valor"); return; }
     if (fRend.moneda.value === "USD" && !(nr("cambio") > 0)) { toast("Falta el cambio: espera un momento o escríbelo"); return; }
   } else if (!(nr("bruto") > 0)) { toast("Pon el importe bruto"); return; }
-  if ($("#prevRend").textContent.includes("⚠️ El limpio")) { toast("Revisa el total limpio recibido"); return; }
+  if (/⚠️ (El limpio|No cuadra)/.test($("#prevRend").textContent)) { toast("Los importes no cuadran: revísalos"); return; }
   try { await post("rend", Object.fromEntries(new FormData(fRend))); toast("Guardado"); limpiarRend(); await cargar(); } catch (err) { toast(err.message); }
 };
 function editarRend(id) { const r = S.rend.find(x => x.id === id); for (const k of ["id", "tipo", "fecha", "bruto", "retencion", "cantidad", "dividendo", "moneda", "cambio"]) fRend[k].value = r[k] === undefined ? (k === "moneda" ? "EUR" : "") : r[k]; fijarSelRend(r.valor || ""); fRend.dataset.antiguo = r.tipo === "Dividendos" && !r.dividendo ? "1" : ""; pideCambio++; cambioManual = false; tocado = {}; cambioRef = r.cambio || 0; cambioInfo = r.cambio ? "Cambio guardado" : ""; camposRend(); $("#tituloRend").textContent = "Editar apunte"; window.scrollTo(0, 0); }
