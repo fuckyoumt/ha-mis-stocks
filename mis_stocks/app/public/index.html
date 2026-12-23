@@ -83,7 +83,7 @@ summary>span:first-child{flex:1;min-width:0}
 .fvg input{padding:7px}
 label.chk{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--txt);margin:0;white-space:nowrap}
 label.chk input{width:20px;height:20px}
-.simsel{margin-bottom:8px}.queda{margin-top:4px}.queda:empty{display:none}.simsel select{padding:7px}
+.simsel{margin-bottom:8px}.queda{margin-top:4px}.queda:empty{display:none}.simsel select,.simsel input{padding:7px}
 button.sim{margin-top:6px;padding:4px 10px;font-size:12px}
 button.sim.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 .nw{white-space:nowrap}
@@ -354,10 +354,22 @@ function quedaSim(c) {
   let q = 0, coste = 0;
   for (const l of c.lotes) { if (q >= c.simTitulos - 1e-7) break; const t = Math.min(l.titulos, c.simTitulos - q); q += t; coste += l.coste * t / l.titulos; }
   const quedan = c.titulos - q;
-  return "Quedarían " + fq(Math.round(quedan * 1e6) / 1e6) + " títulos a un precio medio de <b>" + f2((c.coste - coste) / quedan) + " €</b> (ahora " + f2(c.coste / c.titulos) + " €)";
+  const m = (c.coste - coste) / quedan, a = c.coste / c.titulos;
+  return "Quedarían " + fq(Math.round(quedan * 1e6) / 1e6) + " títulos a un precio medio de <b>" + f2(m) + " €</b>" + (Math.abs(m - a) < 0.005 ? "" : " (ahora " + f2(a) + " €)");
 }
 function pintarQueda(isin) { const d = document.querySelector('.fv[data-isin="' + isin + '"] .queda'); if (d) d.innerHTML = quedaSim(S.cartera.find(x => x.isin === isin)); }
+// Comprado todo en una única fecha: se puede simular cualquier cantidad (con varias fechas, FIFO por compras)
+const fechaUnica = c => new Set(c.lotes.map(l => l.fecha)).size === 1;
+function etiquetaSim(c) {
+  const t = fechaUnica(c) ? "Acciones a vender (de " + fq(c.titulos) + ")" : "Simular venta de (FIFO)";
+  return t + (c.simResultado !== undefined && c.simular ? ' <span class="' + cls(c.simResultado) + '">' + (c.simResultado > 0 ? "+" : "") + f2(c.simResultado) + " €</span>" : "");
+}
 function selectorSim(isin, c, v) {
+  if (fechaUnica(c)) {
+    const parcial = v.simTitulos > 0 && v.simTitulos < c.titulos - 1e-6;
+    return '<div class="simsel"><label>' + etiquetaSim(c) + '</label><input inputmode="decimal" autocomplete="off" placeholder="Todas" value="' + (parcial ? String(v.simTitulos).replace(".", ",") : "") +
+      '" onfocus="this.select()" onkeydown="if (event.key === \'Enter\') this.blur()" onchange="simularCantidad(\'' + isin + '\', this)"><div class="sub">Compra única del ' + fd(c.lotes[0].fecha) + ". Vacío = todas.</div>" + '<div class="sub queda">' + quedaSim(c) + "</div></div>";
+  }
   // opciones acumuladas en orden FIFO: hasta la compra N
   let acum = 0, html = '<option value="0">Todas (' + fq(c.titulos) + " títulos)</option>";
   c.lotes.forEach((l, k) => {
@@ -366,8 +378,15 @@ function selectorSim(isin, c, v) {
     const val = Math.round(acum * 1e6) / 1e6;
     html += '<option value="' + val + '"' + (Math.abs((v.simTitulos || 0) - val) < 1e-6 ? " selected" : "") + ">Hasta la compra del " + fd(l.fecha) + " a " + f2(l.precioCompra) + " € · " + fq(val) + " títulos</option>";
   });
-  const res = c.simResultado !== undefined && c.simular ? ' <span class="' + cls(c.simResultado) + '">' + (c.simResultado > 0 ? "+" : "") + f2(c.simResultado) + " €</span>" : "";
-  return '<div class="simsel"><label>Simular venta de (FIFO)' + res + '</label><select onchange="simularTitulos(\'' + isin + '\', this.value)">' + html + '</select><div class="sub queda">' + quedaSim(c) + "</div></div>";
+  return '<div class="simsel"><label>' + etiquetaSim(c) + '</label><select onchange="simularTitulos(\'' + isin + '\', this.value)">' + html + '</select><div class="sub queda">' + quedaSim(c) + "</div></div>";
+}
+async function simularCantidad(isin, campo) {
+  const c = S.cartera.find(x => x.isin === isin), txt = campo.value.trim(), n = Number(txt.replace(",", "."));
+  if (txt && !(n > 0)) { toast("Cantidad no válida"); campo.value = c.simTitulos > 0 && c.simTitulos < c.titulos ? String(c.simTitulos).replace(".", ",") : ""; return; }
+  if (n > c.titulos + 1e-6) toast("Solo tienes " + fq(c.titulos) + ": simulo la venta de todas");
+  const todas = !txt || n >= c.titulos - 1e-6;
+  if (todas) campo.value = "";
+  await simularTitulos(isin, todas ? 0 : n);
 }
 async function simularTitulos(isin, titulos) {
   try {
@@ -377,9 +396,9 @@ async function simularTitulos(isin, titulos) {
     const c = S.cartera.find(x => x.isin === isin);
     document.querySelectorAll('.fv[data-isin="' + isin + '"] input[name=simular]').forEach(x => x.checked = true);
     const lab = document.querySelector('.fv[data-isin="' + isin + '"] .simsel label');
-    if (lab && c) lab.innerHTML = 'Simular venta de (FIFO) <span class="' + cls(c.simResultado) + '">' + (c.simResultado > 0 ? "+" : "") + f2(c.simResultado) + " €</span>";
+    if (lab && c) lab.innerHTML = etiquetaSim(c);
     pintarQueda(isin);
-    toast("Simulación: " + fq(c.simTitulosEfectivos) + " títulos · ahorro total " + eu(S.resumen.ahorroSimulacion));
+    toast(!c.precio ? "Falta el precio de este valor para simular" : "Simulación: " + fq(c.simTitulosEfectivos) + " títulos · ahorro total " + eu(S.resumen.ahorroSimulacion));
   } catch (e) { toast(e.message); }
 }
 async function simularAjustes(isin, marcado) {
@@ -387,7 +406,7 @@ async function simularAjustes(isin, marcado) {
     await post("simular", {isin, simular: marcado ? 1 : 0});
     S = await api("estado"); pintarResumen();   // no repinta Ajustes para no perder otros cambios sin guardar
     const c = S.cartera.find(x => x.isin === isin), lab = document.querySelector('.fv[data-isin="' + isin + '"] .simsel label');
-    if (lab && c) lab.innerHTML = "Simular venta de (FIFO)" + (marcado && c.simResultado !== undefined ? ' <span class="' + cls(c.simResultado) + '">' + (c.simResultado > 0 ? "+" : "") + f2(c.simResultado) + " €</span>" : "");
+    if (lab && c) lab.innerHTML = etiquetaSim(c);
     pintarQueda(isin);
     toast((marcado ? "Incluido en" : "Quitado de") + " la simulación · ahorro " + eu(S.resumen.ahorroSimulacion));
   } catch (e) { toast(e.message); }
