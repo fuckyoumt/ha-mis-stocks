@@ -202,7 +202,7 @@ button.sim.on{background:var(--acc);color:#fff;border-color:var(--acc)}
   <section id="t-renta" class="hide">
     <div class="card"><h2>Renta <span id="anioR2"></span> (estimación)</h2><div id="fiscal"></div></div>
     <div class="card"><h2>Valores en cartera: precio y simulación</h2>
-      <p class="sub">El precio se busca solo en Yahoo por el ISIN. Si pones precio manual, manda sobre el automático. "Simular" se guarda al momento.</p>
+      <p class="sub">Marca "Simular" para ver cuánto pagarías de IRPF si vendes. Se usa el precio actual, o el precio de venta que escribas, que no cambia el precio real. Se guarda al momento.</p>
       <div id="tablaValores"></div>
     </div>
     <div class="kpis" id="kpisRenta" style="margin-bottom:12px"></div>
@@ -326,7 +326,7 @@ function pintarResumen() {
       (c.variacionPct !== null ? '<span class="lin"><span class="et">7d</span>' + tend(c.variacionPct) + "</span>" : "") +
       (c.latente === null ? "" : '<span class="lin"><span class="et">Desde compra</span><span class="' + cls(c.latente) + '">' + (c.latente > 0 ? "+" : "") + f2(c.latente) + " €</span></span>") +
       "</span></summary>" +
-    '<div class="sub" style="padding-bottom:8px">' + (c.precio ? "Precio " + (c.fuente === "manual" ? "manual" : "automático (" + esc(c.simbolo) + ", " + new Date(c.ts).toLocaleString("es-ES") + ")") : "Pon un precio manual en Renta") + "</div>" +
+    '<div class="sub" style="padding-bottom:8px">' + (c.precio ? "Precio " + (c.fuente === "manual" ? "manual" : "automático (" + esc(c.simbolo) + ", " + new Date(c.ts).toLocaleString("es-ES") + ")") : "Pon un precio en Renta") + "</div>" +
     '<table><tr><th>Compra</th><th class="n">Títulos</th><th class="n">Precio</th><th class="n">Coste</th></tr>' +
     c.lotes.map(l => "<tr><td>" + fd(l.fecha) + '</td><td class="n">' + fq(l.titulos) + '</td><td class="n">' + f2(l.precioCompra) + '</td><td class="n">' + f2(l.coste) + "</td></tr>").join("") + "</table><br></details>").join("")
     : '<p class="sub">No tienes posiciones abiertas.</p>';
@@ -399,6 +399,34 @@ async function simularTitulos(isin, titulos) {
     if (lab && c) lab.innerHTML = etiquetaSim(c);
     pintarQueda(isin);
     toast(!c.precio ? "Falta el precio de este valor para simular" : "Simulación: " + fq(c.simTitulosEfectivos) + " títulos · ahorro total " + eu(S.resumen.ahorroSimulacion));
+  } catch (e) { toast(e.message); }
+}
+// Precio de venta para simular. No toca el precio real; solo hace de precio normal si el valor no tiene uno automático.
+function campoPrecioSim(isin, c, v) {
+  const auto = c.fuente === "auto";
+  return '<div class="simsel"><label>' + (auto ? "Precio de venta para simular €" : "Precio € (no hay automático)") + '</label><input name="simPrecio" inputmode="decimal" autocomplete="off" placeholder="' + (auto ? "Actual: " + f2(c.precio) : "") +
+    '" value="' + (v.simPrecio ? String(v.simPrecio).replace(".", ",") : "") + '" onfocus="this.select()" onkeydown="if (event.key === \'Enter\') this.blur()" onchange="simularPrecio(\'' + isin + '\', this)">' +
+    (auto ? '<div class="sub">Vacío = precio actual.</div>' : "") + "</div>";
+}
+const textoPrecio = c => c.precio ? f2(c.precio) + " € · " : "";
+async function simularPrecio(isin, campo) {
+  let txt = campo.value.replace(/[\s€]/g, "");
+  if (txt.includes(",")) txt = txt.replace(/\./g, "").replace(",", ".");   // 1.234,50
+  const n = Number(txt), v = S.valores[isin] || {}, antes = S.cartera.find(x => x.isin === isin);
+  if (txt && !(n > 0 && isFinite(n))) { toast("Precio no válido"); campo.value = v.simPrecio ? String(v.simPrecio).replace(".", ",") : ""; return; }
+  try {
+    const marcar = txt && antes.fuente === "auto" ? 1 : (v.simular ? 1 : 0);   // poner un precio de venta activa la simulación
+    await post("simular", {isin, simular: marcar, precio: txt ? n : 0});
+    S = await api("estado"); pintarResumen();
+    const c = S.cartera.find(x => x.isin === isin), fv = document.querySelector('.fv[data-isin="' + isin + '"]');
+    campo.value = txt ? String(n).replace(".", ",") : "";
+    if (fv && c) {
+      fv.querySelector("input[name=simular]").checked = !!c.simular;
+      fv.querySelector(".simsel label").innerHTML = etiquetaSim(c);
+      fv.querySelector(".px").textContent = textoPrecio(c);
+    }
+    pintarQueda(isin);
+    toast(c.simular && c.precio ? "Simulación a " + f2(c.simPrecio || c.precio) + " € · ahorro total " + eu(S.resumen.ahorroSimulacion) : txt ? "Precio guardado" : "Precio quitado");
   } catch (e) { toast(e.message); }
 }
 async function simularAjustes(isin, marcado) {
@@ -713,11 +741,10 @@ function pintarAjustes() {
   const isins = porValorActual(S.cartera).map(c => c.isin);
   $("#tablaValores").innerHTML = isins.map(i => { const v = S.valores[i] || {}, c = S.cartera.find(x => x.isin === i);
     return '<div class="fv" data-isin="' + i + '">' +
-      '<div class="fvh"><span><b>' + esc(c.valor) + '</b><br><span class="sub">' + (c.precio ? f2(c.precio) + " € · " : "") +
+      '<div class="fvh"><span><b>' + esc(c.valor) + '</b><br><span class="sub">' + '<span class="px">' + textoPrecio(c) + "</span>" +
         (v.simbolo ? esc(v.simbolo) + (v.simboloAuto ? " (auto)" : "") : "sin símbolo") + '</span></span>' +
       '<label class="chk"><input type="checkbox" name="simular"' + (v.simular ? " checked" : "") + ' onchange="simularAjustes(\'' + i + '\', this.checked)"> Simular</label></div>' +
-      selectorSim(i, c, v) +
-      '<div class="fvg"><div><label>Precio manual €</label><input name="precioManual" inputmode="decimal" value="' + (v.precioManual || "") + '"></div></div></div>'; }).join("");
+      selectorSim(i, c, v) + campoPrecioSim(i, c, v) + "</div>"; }).join("");
   pintarBrusco();
   pintarAlertas();
   pintarPend(S.pendientes);
@@ -733,12 +760,7 @@ function leerPend() { return [...document.querySelectorAll("#tablaPend tr")].sli
 function quitarPend(i) { const l = leerPend(); l.splice(i, 1); pintarPend(l); }
 $("#addPend").onclick = () => { const l = leerPend(); l.push({anioOrigen: new Date().getFullYear() - 1, importe: 0}); pintarPend(l); };
 $("#guardarAjustes").onclick = async () => {
-  const valores = {};
-  document.querySelectorAll("#tablaValores .fv[data-isin]").forEach(tr => {
-    const g = n => tr.querySelector('[name="' + n + '"]');
-    valores[tr.dataset.isin] = {precioManual: g("precioManual").value, simular: g("simular").checked ? 1 : 0};
-  });
-  try { await post("ajustes", {anioPartida: $("#anioPartida").value, pendientes: leerPend(), valores}); toast("Guardado"); await cargar(); } catch (e) { toast(e.message); }
+  try { await post("ajustes", {anioPartida: $("#anioPartida").value, pendientes: leerPend()}); toast("Guardado"); await cargar(); } catch (e) { toast(e.message); }
 };
 // ---- subidas y bajadas bruscas
 function pintarBrusco() {

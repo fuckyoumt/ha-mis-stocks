@@ -353,10 +353,11 @@ function construirHojas(e) {
                         q += toma;
                         c += a.coste * toma / a.qty;
                     }
-                    const t = q * p.precio - 1;
+                    const pv = p.precioSim > 0 ? p.precioSim : p.precio;   // precio de venta para simular, si se ha puesto
+                    const t = q * pv - 1;
                     simRes += t - c;
                     lineas.push([isin, nombreValor(e.ops, isin), q, r2(t), r2(c), r2(t - c)]);
-                    const opSim = { fila: 0, fecha: e.hoy, isin: isin, valor: "", tipo: "V", cantidad: q, precio: p.precio, comision: 1, otros: 0, origen: "Sim", retSb: 0 };
+                    const opSim = { fila: 0, fecha: e.hoy, isin: isin, valor: "", tipo: "V", cantidad: q, precio: pv, comision: 1, otros: 0, origen: "Sim", retSb: 0 };
                     extra.push({ op: opSim, anio: anio, qty: q, transmision: t, adquisicion: c, resultado: t - c, consumos: [], faltan: 0, aplazada: 0, anioLibera: 0, aviso: "" });
                 });
                 f.push([]);
@@ -382,7 +383,7 @@ function construirHojas(e) {
 }
 // ===== SERVIDOR DEL COMPLEMENTO "MIS STOCKS" PARA HOME ASSISTANT =====
 // Sin dependencias externas: http + fs de Node. Datos en /data/db.json (entra en los backups de HA).
-const VERSION = "1.0.43";
+const VERSION = "1.0.44";
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -447,9 +448,7 @@ function cargarDB() {
   }
   const d = dbVacia();
   for (const k of Object.keys(d)) if (DB[k] === undefined) DB[k] = d[k];
-  let max = 0;
-  for (const x of DB.ops.concat(DB.rend)) max = Math.max(max, x.id || 0);
-  DB.nextId = Math.max(DB.nextId || 1, max + 1);
+  cargarDBNormalizar();
 }
 function guardarDB() {
   const tmp = DB_FILE + ".tmp";
@@ -470,9 +469,10 @@ function eur(x) { return (Math.round(x * 100) / 100).toLocaleString("es-ES", { m
 // ---------- cálculo ----------
 function precioEfectivo(isin) {
   const v = DB.valores[isin] || {};
-  if (Number(v.precioManual) > 0) return { precio: Number(v.precioManual), fuente: "manual" };
   const p = DB.precios[isin];
   if (p && p.precio > 0) return { precio: p.precio, fuente: "auto", ts: p.ts, simbolo: p.simbolo, anterior: p.anterior || 0, anteriorDia: p.anteriorDia || 0, moneda: p.moneda || "", original: p.original || 0 };
+  // sin precio automático, el que se haya puesto a mano en Renta hace de precio normal
+  if (Number(v.simPrecio) > 0) return { precio: Number(v.simPrecio), fuente: "manual" };
   return { precio: 0, fuente: "" };
 }
 function entradas() {
@@ -482,7 +482,7 @@ function entradas() {
   const rend = DB.rend.map(r => ({ anio: Number(r.fecha.slice(0, 4)), tipo: r.tipo, bruto: Number(r.bruto), retencion: Number(r.retencion || 0) }));
   const isins = new Set(DB.ops.map(o => o.isin));
   const precios = [];
-  for (const isin of isins) { const v = DB.valores[isin] || {}; precios.push({ isin, precio: precioEfectivo(isin).precio, simular: Number(v.simular || 0), titulos: Number(v.simTitulos || 0) }); }
+  for (const isin of isins) { const v = DB.valores[isin] || {}; precios.push({ isin, precio: precioEfectivo(isin).precio, precioSim: Number(v.simPrecio || 0), simular: Number(v.simular || 0), titulos: Number(v.simTitulos || 0) }); }
   return { ops, rend, precios, pendientes: DB.pendientes.map(p => ({ anioOrigen: Number(p.anioOrigen), importe: Number(p.importe) })),
     anioPartida: Number(DB.anioPartida), hoy: hoySerial() };
 }
@@ -524,7 +524,7 @@ function calcularTodo() {
       variacionPct: ant ? (p.precio / ant - 1) * 100 : null, variacionEur: ant ? c.titulos * (p.precio - ant) : null,
       diaPct: antDia ? (p.precio / antDia - 1) * 100 : null, diaEur: antDia ? c.titulos * (p.precio - antDia) : null,
       valorActual: valorAct, latente: valorAct === null ? null : valorAct - 1 - c.coste, simular: Number(v.simular || 0),
-      alertaMin: v.alertaMin || null, alertaMax: v.alertaMax || null, simTitulos: Number(v.simTitulos || 0) });
+      alertaMin: v.alertaMin || null, alertaMax: v.alertaMax || null, simTitulos: Number(v.simTitulos || 0), simPrecio: Number(v.simPrecio || 0) });
   }).sort((a, b) => a.valor.localeCompare(b.valor));
   // resumen fiscal del año en curso
   const anio = new Date().getFullYear();
@@ -544,9 +544,10 @@ function calcularTodo() {
     const obj = c.simTitulos > 0 && c.simTitulos < c.titulos ? c.simTitulos : c.titulos;
     let q = 0, coste = 0;
     for (const l of c.lotes) { if (q >= obj - 1e-7) break; const toma = Math.min(l.titulos, obj - q); q += toma; coste += l.coste * toma / l.titulos; }
-    const t = q * c.precio - 1;
+    const pv = c.simPrecio > 0 ? c.simPrecio : c.precio;   // precio de venta para simular, si se ha puesto
+    const t = q * pv - 1;
     c.simResultado = t - coste; c.simTitulosEfectivos = q;
-    extra.push({ op: { fila: 0, fecha: e.hoy, isin: c.isin, valor: c.valor, tipo: "V", cantidad: q, precio: c.precio, comision: 1, otros: 0, origen: "Sim", retSb: 0 },
+    extra.push({ op: { fila: 0, fecha: e.hoy, isin: c.isin, valor: c.valor, tipo: "V", cantidad: q, precio: pv, comision: 1, otros: 0, origen: "Sim", retSb: 0 },
       anio, qty: q, transmision: t, adquisicion: coste, resultado: t - coste, consumos: [], faltan: 0, aplazada: 0, anioLibera: 0, aviso: "" });
   }
   const rs = resumenAnio(anio, extra, rendB, pend, e.anioPartida);
@@ -783,8 +784,8 @@ async function buscarOnvista(q) {
 async function completarSimbolos(isins) {
   let cambios = false;
   for (const isin of isins) {
-    const v = DB.valores[isin] || (DB.valores[isin] = { simbolo: "", precioManual: 0, simular: 0 });
-    if (v.simbolo || Number(v.precioManual) > 0) continue;
+    const v = DB.valores[isin] || (DB.valores[isin] = { simbolo: "", simular: 0 });
+    if (v.simbolo) continue;
     if (v.simboloBuscado && Date.now() - Date.parse(v.simboloBuscado) < 24 * 3600e3) continue;
     v.simboloBuscado = new Date().toISOString(); cambios = true;
     try {
@@ -1148,12 +1149,12 @@ const servidor = http.createServer(async (req, res) => {
       let nuevo = false;
       if (b.id) { const i = DB.ops.findIndex(x => x.id === Number(b.id)); if (i < 0) throw new Error("No existe"); o.id = Number(b.id); DB.ops[i] = o; }
       else { o.id = DB.nextId++; DB.ops.push(o); nuevo = true; }
-      if (!DB.valores[o.isin]) DB.valores[o.isin] = { simbolo: "", precioManual: 0, simular: 0 };
+      if (!DB.valores[o.isin]) DB.valores[o.isin] = { simbolo: "", simular: 0 };
       guardarDB();
       const calc = calcularTodo();
       if (nuevo && o.tipo === "V") avisoVentaConPerdida(o, calc);
       publicarSensores(calc);
-      if (!DB.valores[o.isin].simbolo && !(Number(DB.valores[o.isin].precioManual) > 0)) setTimeout(() => actualizarPrecios().catch(e => log("precios:", e.message)), 500);
+      if (!DB.valores[o.isin].simbolo) setTimeout(() => actualizarPrecios().catch(e => log("precios:", e.message)), 500);
       return enviar(res, 200, { ok: true, id: o.id });
     }
     let mm = p.match(/^\/api\/ops\/(\d+)$/);
@@ -1187,7 +1188,6 @@ const servidor = http.createServer(async (req, res) => {
         const v = b.valores[isin], ant = DB.valores[isin] || {};
         DB.valores[isin] = Object.assign({}, ant, {
           simbolo: v.simbolo === undefined ? (ant.simbolo || "") : String(v.simbolo).trim(),
-          precioManual: num(v.precioManual, 0),
           simular: v.simular === undefined ? (ant.simular || 0) : (Number(v.simular) ? 1 : 0),
           alertaMin: v.alertaMin === undefined ? (ant.alertaMin || null) : (num(v.alertaMin, 0) || null),
           alertaMax: v.alertaMax === undefined ? (ant.alertaMax || null) : (num(v.alertaMax, 0) || null) });
@@ -1206,8 +1206,12 @@ const servidor = http.createServer(async (req, res) => {
       const b = await leerCuerpo(req);
       const isin = String(b.isin || "");
       if (!isin) throw new Error("Falta el ISIN");
-      const v = DB.valores[isin] || (DB.valores[isin] = { simbolo: "", precioManual: 0, simular: 0 });
+      const v = DB.valores[isin] || (DB.valores[isin] = { simbolo: "", simular: 0 });
       v.simular = Number(b.simular) ? 1 : 0;
+      if (b.precio !== undefined) {
+        const pv = num(b.precio, 0);
+        if (pv > 0) v.simPrecio = pv; else delete v.simPrecio;
+      }
       if (b.titulos !== undefined) v.simTitulos = Number(b.titulos) > 0 ? Number(b.titulos) : 0;
       guardarDB(); publicarSensores(calcularTodo());
       return enviar(res, 200, { ok: true });
@@ -1242,7 +1246,7 @@ const servidor = http.createServer(async (req, res) => {
       const clave = String(b.clave || (b.isin ? String(b.isin).toUpperCase() : (b.simbolo ? "Y:" + b.simbolo : ""))).trim();
       if (!clave) throw new Error("Falta el valor");
       const enCartera = calcularTodo().cartera.some(c => c.isin === clave);
-      const v = DB.valores[clave] || (DB.valores[clave] = { simbolo: "", precioManual: 0, simular: 0 });
+      const v = DB.valores[clave] || (DB.valores[clave] = { simbolo: "", simular: 0 });
       v.vigilar = 1; if (!enCartera && b.nombre) v.nombre = String(b.nombre);
       if (b.simbolo && !v.simbolo) { v.simbolo = String(b.simbolo); v.simboloAuto = true; }
       if (b.min !== undefined) v.alertaMin = num(b.min, 0) || null;
@@ -1284,6 +1288,11 @@ const servidor = http.createServer(async (req, res) => {
   }
 });
 function cargarDBNormalizar() {
+  // hasta la 1.0.43 había un "precio manual" que sustituía al real; ahora solo es el precio de venta para simular
+  for (const v of Object.values(DB.valores)) {
+    if (Number(v.precioManual) > 0 && !(Number(v.simPrecio) > 0)) v.simPrecio = Number(v.precioManual);
+    delete v.precioManual;
+  }
   let max = 0; for (const x of DB.ops.concat(DB.rend)) max = Math.max(max, x.id || 0);
   DB.nextId = Math.max(DB.nextId || 1, max + 1);
 }
