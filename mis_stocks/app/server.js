@@ -383,7 +383,7 @@ function construirHojas(e) {
 }
 // ===== SERVIDOR DEL COMPLEMENTO "MIS STOCKS" PARA HOME ASSISTANT =====
 // Sin dependencias externas: http + fs de Node. Datos en /data/db.json (entra en los backups de HA).
-const VERSION = "1.0.44";
+const VERSION = "1.0.45";
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -701,11 +701,28 @@ function ultimas23(t) {
   if (c > t) c -= 86400000;
   return c - (offsetMadridMs(c) - off);                  // corrige cambio de hora
 }
-// Últimas 23:00 de un día laborable: el lunes (y el fin de semana) la referencia es el viernes, como en Trade Republic
+// Días en que no abre la bolsa de Trade Republic (Lang & Schwarz), aunque Nueva York sí abra: fines de semana,
+// 1 de enero, Viernes Santo, Lunes de Pascua, 1 de mayo, 24, 25, 26 y 31 de diciembre
+function bolsaCerrada(t) {
+  const d = new Date(t + offsetMadridMs(t)), y = d.getUTCFullYear();
+  if ([0, 6].includes(d.getUTCDay())) return true;
+  if (["01-01", "05-01", "12-24", "12-25", "12-26", "12-31"].includes(d.toISOString().slice(5, 10))) return true;
+  // Domingo de Pascua (algoritmo gregoriano)
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - c % 4) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), n = h + l - 7 * m + 114;
+  const pascua = Date.UTC(y, Math.floor(n / 31) - 1, n % 31 + 1), dia = Date.UTC(y, d.getUTCMonth(), d.getUTCDate());
+  return dia === pascua - 2 * 86400000 || dia === pascua + 86400000;
+}
+// Últimas 23:00 de un día con bolsa en Trade Republic: el lunes (y el fin de semana) la referencia es el viernes, si no fue festivo
 function ref23(t) {
   let c = ultimas23(t);
-  while ([0, 6].includes(new Date(c + offsetMadridMs(c)).getUTCDay())) c = ultimas23(c - 3600000);
+  while (bolsaCerrada(c)) c = ultimas23(c - 3600000);
   return c;
+}
+// La misma hora de Madrid, 7 días antes (también si por medio cambia la hora)
+function hace7dias(t) {
+  const u = t - 7 * 86400000;
+  return u + offsetMadridMs(t) - offsetMadridMs(u);
 }
 // Yahoo marca cada barra con su hora de inicio: la que cierra a las 23:00 es la de las 22:45
 const BARRA = 15 * 60000;
@@ -893,7 +910,7 @@ async function lsPrecio(isin, ahora) {
     for (let i = 0; i < 6; i++) { const d = diaMadrid(t - i * 86400000), x = vistos[d] || c.diario[d]; if (x > 0) return x; }
     return 0;
   };
-  const t23 = ref23(ahora), antDia = cierre(t23), ant = cierre(ref23(t23 - 7 * 86400000 + 3600000));
+  const t23 = ref23(ahora), antDia = cierre(t23), ant = cierre(ref23(hace7dias(ahora)));
   for (const d of Object.keys(vistos).sort().slice(0, -10)) delete vistos[d];
   const hoy = intra.filter(p => p[0] > t23);
   const precio = hoy.length ? hoy[hoy.length - 1][1] : antDia;
@@ -914,7 +931,7 @@ async function actualizarPrecios() {
       try {
         const sr = await serie(sim);
         if (!sr.puntos.length) throw new Error("sin precio");
-        const ahora = Date.now(), r23 = ref23(ahora), t23 = r23 - BARRA, t23s = ref23(r23 - 7 * 86400000 + 3600000) - BARRA;
+        const ahora = Date.now(), r23 = ref23(ahora), t23 = r23 - BARRA, t23s = ref23(hace7dias(ahora)) - BARRA;
         const ult = sr.puntos[sr.puntos.length - 1];
         const fxA = await fxEn(sr.moneda, 0), fxD = await fxEn(sr.moneda, t23), fxS = await fxEn(sr.moneda, t23s);
         const q = { precio: ult[1], moneda: sr.moneda };
